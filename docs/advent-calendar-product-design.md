@@ -45,16 +45,21 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 ### Calendar and daily activities
 
 - Each calendar has 24 days.
+- Activity type is one of the calendar-generation inputs.
+- Day 1 is the first day someone begins the calendar. The exact start-date
+  behavior for people opening a shared calendar is still to be clarified.
+- A calendar entry can contain text and, when relevant, an image.
+- A coloring-page entry can be image-only, with an optional title.
 - The day grid adapts to the screen, using a 4×6 or 6×4 arrangement as
   appropriate.
 - Days have distinct visuals for opened, currently openable, and unopenable
   states.
-- Selecting an openable day shows that day's prompt full-screen.
+- Selecting an openable day shows that day's content full-screen.
 
 ### AI-assisted creation
 
 - AI helps generate the calendar's daily content.
-- The creator provides a prompt describing the calendar's goal.
+- The creator selects an activity type and provides a goal prompt.
 - A separate generator can generate the calendar's visual theme.
 - Free users choose a complete theme; paid users can customize individual
   theme parts. The available parts have not been defined.
@@ -65,7 +70,8 @@ and publishes it, anyone with the share link can view the same fixed calendar.
   choices affect the result.
 - Offer an optional “more difficult” setting that gradually increases the
   difficulty of activities across the 24 days.
-- Show a preview of the first day's activity for the selected calendar type.
+- Do not ask for a starting level in this iteration.
+- Show a preview of the first day's entry for the selected calendar type.
 - Present AI-generated visual-theme options as thumbnails for the creator to
   choose from.
 - The creator can review and adjust the draft before publishing. The published
@@ -91,7 +97,7 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 8. **Publish:** Freeze the content and issue a share link.
 9. **View:** Anyone with the link can open the calendar. Signed-in users can
    also find calendars shared with them in their collection.
-10. **Open a day:** Show the day's prompt full-screen.
+10. **Open a day:** Show the day's text and/or image content full-screen.
 11. **Delete:** Confirm deletion, remove the calendar, and revoke its link.
 
 ## Recommended generation inputs
@@ -104,11 +110,7 @@ final requirements:
   programming, or guided reading.
 - **Goal prompt:** Describe what the creator wants the 24 days to help someone
   learn or do.
-- **Starting level:** Set the learner's experience so the first day is
-  appropriately approachable.
 - **Daily time:** Optionally set how long an activity should take.
-- **Schedule:** Decide when days become available, such as a chosen start date
-  or sequential days after creation.
 - **Difficulty progression:** Optionally increase difficulty across the
   calendar.
 - **Type-specific details:** Ask only relevant follow-up questions, such as
@@ -125,7 +127,9 @@ supported set has not been finalized:
 
 ## Open product decisions
 
-- Which recommended generation inputs should be required or optional?
+- Should daily time and type-specific details be required or optional?
+- When someone opens a shared calendar, does their own first day begin Day 1,
+  or does the calendar owner set one shared start date?
 - Which individual theme parts can paid users customize?
 - How many generated theme thumbnails should be shown?
 - Should the example generation show a sample result, a before-and-after, or
@@ -135,8 +139,6 @@ supported set has not been finalized:
 - How does a visitor save a link to the “Shared with me” collection?
 - How is each viewer's completion progress stored, and does viewing require an
   account to retain progress?
-- What determines whether a day is openable: a fixed start date, the current
-  date, or another schedule?
 - Does deleting a free calendar before it is 25 days old leave the account
   unable to create another until the original 25-day window ends?
 - Does deleting a calendar erase its associated viewer progress?
