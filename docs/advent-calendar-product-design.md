@@ -54,7 +54,10 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 ### AI-assisted creation
 
 - AI helps generate the calendar's daily content.
+- The creator provides a prompt describing the calendar's goal.
 - A separate generator can generate the calendar's visual theme.
+- Free users choose a complete theme; paid users can customize individual
+  theme parts. The available parts have not been defined.
 - Show the calendar-generation rules before the user starts generation. These
   include the account's generation interval and restrictions such as no NSFW
   or dangerous content.
@@ -91,6 +94,26 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 10. **Open a day:** Show the day's prompt full-screen.
 11. **Delete:** Confirm deletion, remove the calendar, and revoke its link.
 
+## Recommended generation inputs
+
+These inputs should make the generated activities useful without making the
+creation form feel like a long questionnaire. They are recommendations, not
+final requirements:
+
+- **Activity type:** Choose the kind of activity, such as language practice,
+  programming, or guided reading.
+- **Goal prompt:** Describe what the creator wants the 24 days to help someone
+  learn or do.
+- **Starting level:** Set the learner's experience so the first day is
+  appropriately approachable.
+- **Daily time:** Optionally set how long an activity should take.
+- **Schedule:** Decide when days become available, such as a chosen start date
+  or sequential days after creation.
+- **Difficulty progression:** Optionally increase difficulty across the
+  calendar.
+- **Type-specific details:** Ask only relevant follow-up questions, such as
+  programming language or target language.
+
 ## Candidate activity types
 
 These examples have been discussed as possible calendar types, but the initial
@@ -102,8 +125,11 @@ supported set has not been finalized:
 
 ## Open product decisions
 
-- What exact fields does the creator provide before generation (for example,
-  topic, skill level, and daily time budget)?
+- Which recommended generation inputs should be required or optional?
+- Which individual theme parts can paid users customize?
+- How many generated theme thumbnails should be shown?
+- Should the example generation show a sample result, a before-and-after, or
+  both?
 - What exact content categories are disallowed beyond NSFW and dangerous
   content, and how should a rejected request be explained?
 - How does a visitor save a link to the “Shared with me” collection?
