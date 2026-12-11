@@ -62,6 +62,11 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 
 - AI helps generate the calendar's daily content.
 - The creator selects an activity type and provides a goal prompt.
+- Activity type is a branching input: it determines the relevant follow-up
+  field, the entry format, and the first-day preview.
+- Examples: language practice asks for a target language; programming asks for
+  a programming language; guided reading asks for a topic or source; coloring
+  pages ask what to depict and use an image-first entry with an optional title.
 - A separate generator can generate the calendar's visual theme.
 - Free users choose a complete theme; paid users can customize individual
   theme parts. The available parts have not been defined.
@@ -120,6 +125,17 @@ final requirements:
 - **Type-specific details:** Ask only relevant follow-up questions, such as
   programming language or target language.
 
+## Activity-type effects
+
+Activity type is not just a label. It selects the generation path and changes
+which details are relevant, what a calendar entry contains, and what the creator
+sees in the Day 1 preview. This affects calendar creation only: after
+publication, the shared calendar content remains fixed and identical for all
+viewers.
+
+The prototype demonstrates this with local preview changes only. It does not
+generate or save calendar content.
+
 ## Candidate activity types
 
 These examples have been discussed as possible calendar types, but the initial
@@ -128,6 +144,7 @@ supported set has not been finalized:
 - Language practice
 - Programming exercises
 - Guided reading or topic exploration
+- Coloring pages
 
 ## Open product decisions
 

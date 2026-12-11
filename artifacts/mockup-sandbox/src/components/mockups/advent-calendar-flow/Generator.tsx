@@ -4,26 +4,67 @@ import { AppLayout } from "./_shared/AppLayout";
 
 const guideRoute = "/__mockup/preview/advent-calendar-flow/CalendarGuide";
 
-const samples = {
-  gentle: {
-    label: "Gentle start",
-    title: "Make your first output",
-    text: "Write a one-line program that prints a greeting. Run it, then change the greeting and run it again.",
-    time: "5 minutes",
+const activityTypes = {
+  language: {
+    label: "Language practice",
+    detailLabel: "Which language should the calendar practice?",
+    detailValue: "Italian",
+    outputLabel: "TEXT-BASED ACTIVITY",
+    outputDescription: "A short language exercise and example phrase for each day.",
+    previewEyebrow: "TODAY’S LANGUAGE PRACTICE",
+    imageOnly: false,
+    samples: {
+      gentle: { label: "Gentle start", title: "Say your first Italian phrase", text: "Practice a short greeting, then say it once aloud and once in a message.", time: "5 minutes" },
+      curious: { label: "A little stretch", title: "Order a coffee", text: "Build a small café conversation from a greeting, an order, and a thank-you.", time: "10 minutes" },
+      focused: { label: "More focused", title: "Keep a conversation going", text: "Use a question and a follow-up to turn a one-line exchange into a short conversation.", time: "15 minutes" },
+    },
   },
-  curious: {
-    label: "A little stretch",
-    title: "Turn a pattern into a loop",
-    text: "Repeat a short sequence of instructions with a loop. Change the number of repeats and notice what changes.",
-    time: "10 minutes",
+  programming: {
+    label: "Programming exercises",
+    detailLabel: "Which programming language should the activities use?",
+    detailValue: "Python",
+    outputLabel: "TEXT-BASED ACTIVITY",
+    outputDescription: "A coding task with clear instructions for each day.",
+    previewEyebrow: "TODAY’S CODING EXERCISE",
+    imageOnly: false,
+    samples: {
+      gentle: { label: "Gentle start", title: "Make your first output", text: "Write a one-line program that prints a greeting. Run it, then change the greeting and run it again.", time: "5 minutes" },
+      curious: { label: "A little stretch", title: "Turn a pattern into a loop", text: "Repeat a short sequence of instructions with a loop. Change the number of repeats and notice what changes.", time: "10 minutes" },
+      focused: { label: "More focused", title: "Add a small decision", text: "Ask for a name, then use a condition to show a different greeting for two different answers.", time: "15 minutes" },
+    },
   },
-  focused: {
-    label: "More focused",
-    title: "Add a small decision",
-    text: "Ask for a name, then use a condition to show a different greeting for two different answers.",
-    time: "15 minutes",
+  reading: {
+    label: "Guided reading",
+    detailLabel: "What topic or source should guide the reading?",
+    detailValue: "A short article about the northern lights",
+    outputLabel: "TEXT + SOURCE",
+    outputDescription: "A short reading invitation with a source or article to explore.",
+    previewEyebrow: "TODAY’S READING",
+    imageOnly: false,
+    samples: {
+      gentle: { label: "Gentle start", title: "Find one surprising detail", text: "Read the opening of a short article about the northern lights. Save one detail you did not know.", time: "5 minutes" },
+      curious: { label: "A little stretch", title: "Follow one open question", text: "Choose a question from the article and follow its source or reference for one more step.", time: "10 minutes" },
+      focused: { label: "More focused", title: "Connect two ideas", text: "Compare two details from your reading and write one sentence about how they fit together.", time: "15 minutes" },
+    },
   },
-};
+  coloring: {
+    label: "Coloring pages",
+    detailLabel: "What would you like each page to show?",
+    detailValue: "Winter woodland animals",
+    outputLabel: "IMAGE-ONLY ENTRY",
+    outputDescription: "Each day is an illustration; a short title is optional.",
+    previewEyebrow: "OPTIONAL PAGE TITLE",
+    imageOnly: true,
+    samples: {
+      gentle: { label: "Gentle start", title: "A tiny winter fox", text: "Image-only coloring page. A title is optional.", time: "" },
+      curious: { label: "A little stretch", title: "Woodland friends", text: "Image-only coloring page. A title is optional.", time: "" },
+      focused: { label: "More focused", title: "A snowy forest scene", text: "Image-only coloring page. A title is optional.", time: "" },
+    },
+  },
+} as const;
+
+type ActivityKind = keyof typeof activityTypes;
+type SampleKind = keyof typeof activityTypes.programming.samples;
 
 const themeOptions = [
   { name: "Pine & paper", note: "Included", kind: "pine" },
@@ -45,8 +86,12 @@ function ThemeSwatch({ kind }: { kind: string }) {
 }
 
 export function Generator() {
-  const [sample, setSample] = useState<keyof typeof samples>("gentle");
-  const activeSample = samples[sample];
+  const [activityType, setActivityType] = useState<ActivityKind>("programming");
+  const [activityDetail, setActivityDetail] = useState<string>(activityTypes.programming.detailValue);
+  const [sample, setSample] = useState<SampleKind>("gentle");
+  const activeActivity = activityTypes[activityType];
+  const selectedSamples = activeActivity.samples;
+  const activeSample = selectedSamples[sample];
 
   return (
     <AppLayout active="generator">
@@ -78,7 +123,7 @@ export function Generator() {
             <textarea
               id="learning-goal"
               className="generator-textarea"
-              defaultValue="Learn to draw the little things around me"
+              defaultValue="Build confidence writing small Python programs"
               rows={3}
               aria-describedby="goal-note"
             />
@@ -89,12 +134,22 @@ export function Generator() {
             <div className="generator-divider" />
 
             <div className="generator-section-heading">
-              <span className="generator-kicker">Choose your rhythm</span>
+              <span className="generator-kicker">Choose an activity type</span>
               <span className="generator-section-count">02 / 03</span>
             </div>
-            <label className="generator-label" htmlFor="activity-type">What kind of calendar are you making?</label>
+            <label className="generator-label" htmlFor="activity-type">What kind of thing are you making?</label>
             <div className="generator-select-wrap">
-              <select className="generator-select" id="activity-type" defaultValue="programming">
+              <select
+                className="generator-select"
+                id="activity-type"
+                value={activityType}
+                onChange={(event) => {
+                  const nextType = event.target.value as ActivityKind;
+                  setActivityType(nextType);
+                  setActivityDetail(activityTypes[nextType].detailValue);
+                  setSample("gentle");
+                }}
+              >
                 <option value="language">Language practice</option>
                 <option value="programming">Programming exercises</option>
                 <option value="reading">Guided reading</option>
@@ -102,7 +157,21 @@ export function Generator() {
               </select>
               <ChevronDown size={17} aria-hidden="true" />
             </div>
-            <p className="generator-help generator-help--tight">Choose the activity type that fits your goal.</p>
+            <p className="generator-help generator-help--tight">
+              This choice changes the follow-up details, the activity format, and the Day 1 preview.
+            </p>
+
+            <label className="generator-detail-label" htmlFor="activity-detail">{activeActivity.detailLabel}</label>
+            <input
+              id="activity-detail"
+              className="generator-detail-input"
+              value={activityDetail}
+              onChange={(event) => setActivityDetail(event.target.value)}
+            />
+            <div className="generator-output-note">
+              <span className="generator-output-note__label">{activeActivity.outputLabel}</span>
+              <span>{activeActivity.outputDescription}</span>
+            </div>
 
             <label className="generator-check">
               <input type="checkbox" />
@@ -148,19 +217,35 @@ export function Generator() {
               </div>
               <div className="generator-paper-preview">
                 <div className="generator-paper-preview__topline"><span>YOUR DAY ONE</span><span>01 / 24</span></div>
-                <div className="generator-paper-preview__art" aria-hidden="true">
-                  <span className="generator-art__sun" />
-                  <span className="generator-art__hill generator-art__hill--back" />
-                  <span className="generator-art__hill generator-art__hill--front" />
-                  <span className="generator-art__tree generator-art__tree--one" />
-                  <span className="generator-art__tree generator-art__tree--two" />
-                  <span className="generator-art__star" />
+                <div className={`generator-paper-preview__art ${activeActivity.imageOnly ? "generator-paper-preview__art--coloring" : ""}`} aria-hidden="true">
+                  {activeActivity.imageOnly ? (
+                    <svg className="generator-coloring-illustration" viewBox="0 0 360 150" fill="none">
+                      <path d="M180 132V67M180 95C157 88 146 72 144 54C166 57 180 69 180 95ZM180 106C202 97 216 80 217 60C196 64 182 79 180 106Z" />
+                      <path d="M179 67C165 54 164 38 172 25C185 35 190 49 179 67ZM181 83C197 70 202 53 196 38C182 48 176 63 181 83Z" />
+                      <path d="M90 132C97 116 111 107 128 107C127 123 116 133 90 132ZM270 132C263 116 249 107 232 107C233 123 244 133 270 132Z" />
+                      <circle cx="180" cy="35" r="14" />
+                      <path d="M160 132H200M76 132H284" />
+                    </svg>
+                  ) : (
+                    <>
+                      <span className="generator-art__sun" />
+                      <span className="generator-art__hill generator-art__hill--back" />
+                      <span className="generator-art__hill generator-art__hill--front" />
+                      <span className="generator-art__tree generator-art__tree--one" />
+                      <span className="generator-art__tree generator-art__tree--two" />
+                      <span className="generator-art__star" />
+                    </>
+                  )}
                 </div>
                 <div className="generator-paper-preview__content">
-                  <span className="generator-paper-preview__eyebrow">TODAY’S LITTLE INVITATION</span>
+                  <span className="generator-paper-preview__eyebrow">{activeActivity.previewEyebrow}</span>
                   <h2>{activeSample.title}</h2>
-                  <p>{activeSample.text}</p>
-                  <span className="generator-time"><Clock3 size={13} /> About {activeSample.time}</span>
+                  {!activeActivity.imageOnly && <p>{activeSample.text}</p>}
+                  {activeActivity.imageOnly ? (
+                    <span className="generator-image-note">Image-only page · title optional</span>
+                  ) : (
+                    <span className="generator-time"><Clock3 size={13} /> About {activeSample.time}</span>
+                  )}
                 </div>
                 <div className="generator-paper-preview__footer"><span>ONE THING AT A TIME</span><span>01 — 24</span></div>
               </div>
@@ -175,8 +260,8 @@ export function Generator() {
                 </div>
                 <WandSparkles size={19} strokeWidth={1.6} />
               </div>
-              <div className="generator-sample-tabs" role="tablist" aria-label="Activity intensity examples">
-                {(Object.keys(samples) as Array<keyof typeof samples>).map((key) => (
+              <div className="generator-sample-tabs" role="tablist" aria-label="Example activity progression">
+                {(Object.keys(selectedSamples) as Array<SampleKind>).map((key) => (
                   <button
                     type="button"
                     role="tab"
@@ -185,7 +270,7 @@ export function Generator() {
                     onClick={() => setSample(key)}
                     key={key}
                   >
-                    {samples[key].label}
+                    {selectedSamples[key].label}
                   </button>
                 ))}
               </div>
@@ -243,6 +328,11 @@ export function Generator() {
         .generator-select-wrap { position:relative; margin-top:10px; }
         .generator-select { appearance:none; height:43px; padding:0 40px 0 13px; font-size:11px!important; }
         .generator-select-wrap > svg { position:absolute; top:13px; right:13px; color:#7a897c; pointer-events:none; }
+         .generator-detail-label { display:block; margin-top:14px; color:#526b57; font-size:10px; font-weight:750; }
+         .generator-detail-input { width:100%; height:40px; margin-top:7px; padding:0 13px; border:1px solid #e2d9c8; border-radius:8px; outline:none; background:#fcfaf4; color:var(--af-ink); font-size:11px; }
+         .generator-detail-input:focus { border-color:#94a78e; box-shadow:0 0 0 3px rgba(40,92,73,.08); }
+         .generator-output-note { display:flex; align-items:center; gap:9px; margin-top:9px; color:#7c8274; font-size:9px; line-height:1.45; }
+         .generator-output-note__label { flex:none; padding:4px 6px; border:1px solid #e4dece; border-radius:4px; background:#f5f1e7; color:#6f775f; font-size:7px; font-weight:800; letter-spacing:.08em; }
         .generator-check { display:flex; align-items:flex-start; gap:11px; margin-top:17px; cursor:pointer; }
         .generator-check input { position:absolute; opacity:0; pointer-events:none; }
         .generator-check__box { display:grid; place-items:center; flex:none; width:19px; height:19px; border:1px solid #c8d1be; border-radius:5px; background:#fffdf8; color:transparent; transition:background .16s,color .16s; }
@@ -297,10 +387,13 @@ export function Generator() {
         .generator-art__tree--one { left:21%; transform:scale(.8); }
         .generator-art__tree--two { right:19%; bottom:17px; transform:scale(1.1); }
         .generator-art__star { position:absolute; z-index:2; top:20px; left:29%; width:5px; height:5px; border-radius:50%; background:#fff4d6; box-shadow:0 0 0 3px rgba(255,244,214,.22); }
+         .generator-paper-preview__art--coloring { display:grid; place-items:center; background:#f3efdf; }
+         .generator-coloring-illustration { width:100%; height:100%; max-width:280px; stroke:#4d6651; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
         .generator-paper-preview__content { padding:15px 18px 12px; }
         .generator-paper-preview__eyebrow { color:#a34e4b; font-size:7px; font-weight:800; letter-spacing:.16em; }
         .generator-paper-preview__content h2 { margin:6px 0 5px; color:#254337; font-family:Georgia,serif; font-size:22px; font-weight:500; letter-spacing:-.03em; }
         .generator-paper-preview__content p { min-height:38px; margin:0; color:#69756a; font-family:Georgia,serif; font-size:10px; line-height:1.55; }
+         .generator-image-note { display:inline-flex; margin-top:8px; color:#77806e; font-size:9px; }
         .generator-time { display:inline-flex; align-items:center; gap:5px; margin-top:10px; color:#7a806f; font-size:8px; }
         .generator-paper-preview__footer { border-top:1px solid rgba(165,148,111,.2); }
         .generator-preview-caption { display:flex; align-items:center; justify-content:center; gap:7px; margin-top:11px; color:#929484; font-size:9px; }
