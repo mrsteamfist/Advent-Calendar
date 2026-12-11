@@ -46,8 +46,10 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 
 - Each calendar has 24 days.
 - Activity type is one of the calendar-generation inputs.
-- Day 1 is the first day someone begins the calendar. The exact start-date
-  behavior for people opening a shared calendar is still to be clarified.
+- The calendar creator starts the calendar. That start date is Day 1 for all
+  viewers; recipients do not get separate start dates.
+- Every viewer follows the same day-availability schedule anchored to that
+  shared start date.
 - A calendar entry can contain text and, when relevant, an image.
 - A coloring-page entry can be image-only, with an optional title.
 - The day grid adapts to the screen, using a 4×6 or 6×4 arrangement as
@@ -94,11 +96,13 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 6. **Demonstrate the effect of choices:** Include an example generation that
    makes clear how the user's request and difficulty setting affect the result.
 7. **Review:** Let the creator inspect and revise the draft before publishing.
-8. **Publish:** Freeze the content and issue a share link.
-9. **View:** Anyone with the link can open the calendar. Signed-in users can
-   also find calendars shared with them in their collection.
-10. **Open a day:** Show the day's text and/or image content full-screen.
-11. **Delete:** Confirm deletion, remove the calendar, and revoke its link.
+8. **Start the calendar:** The creator's start date sets Day 1 and the shared
+   day-availability schedule.
+9. **Publish:** Freeze the content and issue a share link.
+10. **View:** Anyone with the link can open the calendar. Signed-in users can
+    also find calendars shared with them in their collection.
+11. **Open a day:** Show the day's text and/or image content full-screen.
+12. **Delete:** Confirm deletion, remove the calendar, and revoke its link.
 
 ## Recommended generation inputs
 
@@ -128,8 +132,6 @@ supported set has not been finalized:
 ## Open product decisions
 
 - Should daily time and type-specific details be required or optional?
-- When someone opens a shared calendar, does their own first day begin Day 1,
-  or does the calendar owner set one shared start date?
 - Which individual theme parts can paid users customize?
 - How many generated theme thumbnails should be shown?
 - Should the example generation show a sample result, a before-and-after, or
