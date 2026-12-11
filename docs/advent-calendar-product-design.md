@@ -26,6 +26,9 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 - Paid accounts are not subject to the 25-day generation interval and can
   generate multiple calendars. Their concurrent calendar limit has not been
   defined.
+- Offer an upgrade when a free user wants to generate another calendar before
+  the 25-day interval ends or wants to keep their current calendar while
+  creating another.
 - Users may create multiple accounts. The product will not try to prevent this.
 
 ### Sharing and published content
@@ -70,6 +73,8 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 1. **Sign in:** Show the user's owned and shared calendars.
 2. **Start generation:** Show the account's generation cadence and the content
    rules, including the prohibition on NSFW and dangerous content.
+   If a free user is not yet eligible to replace their calendar, offer an
+   upgrade so they can create another without losing the current one.
 3. **Describe the calendar:** Collect the user's request and the options needed
    to tailor the activities.
 4. **Set progression:** Let the user optionally request a gradual increase in
