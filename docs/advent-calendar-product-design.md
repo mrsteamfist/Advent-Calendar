@@ -21,8 +21,11 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 - A free account can have one owned calendar at a time.
 - A paid account can have multiple owned calendars at a time. The paid
   calendar limit and pricing have not been defined.
-- Free users can delete and regenerate a calendar after 25 days. The timer
-  starts when the calendar is created.
+- Free users can generate a new calendar every 25 days. The timer starts when
+  the calendar is created.
+- Paid accounts are not subject to the 25-day generation interval and can
+  generate multiple calendars. Their concurrent calendar limit has not been
+  defined.
 - Users may create multiple accounts. The product will not try to prevent this.
 
 ### Sharing and published content
@@ -49,23 +52,39 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 
 - AI helps generate the calendar's daily content.
 - A separate generator can generate the calendar's visual theme.
+- Show the calendar-generation rules before the user starts generation. These
+  include the account's generation interval and restrictions such as no NSFW
+  or dangerous content.
+- Provide an example calendar generation that demonstrates how the user's
+  choices affect the result.
+- Offer an optional “more difficult” setting that gradually increases the
+  difficulty of activities across the 24 days.
+- Show a preview of the first day's activity for the selected calendar type.
+- Present AI-generated visual-theme options as thumbnails for the creator to
+  choose from.
 - The creator can review and adjust the draft before publishing. The published
   version then remains fixed.
 
 ## Proposed flow
 
 1. **Sign in:** Show the user's owned and shared calendars.
-2. **Create a draft:** Collect the learning goal and the options needed to
-   tailor the activities.
-3. **Generate:** Create 24 daily activities and a visual theme as distinct
-   outputs.
-4. **Review:** Let the creator inspect the calendar and revise the draft before
-   publishing.
-5. **Publish:** Freeze the content and issue a share link.
-6. **View:** Anyone with the link can open the calendar. Signed-in users can
+2. **Start generation:** Show the account's generation cadence and the content
+   rules, including the prohibition on NSFW and dangerous content.
+3. **Describe the calendar:** Collect the user's request and the options needed
+   to tailor the activities.
+4. **Set progression:** Let the user optionally request a gradual increase in
+   activity difficulty across the calendar.
+5. **Generate and preview:** Generate the daily activities and visual theme as
+   separate outputs. Show the first day's activity and AI-generated theme
+   thumbnails.
+6. **Demonstrate the effect of choices:** Include an example generation that
+   makes clear how the user's request and difficulty setting affect the result.
+7. **Review:** Let the creator inspect and revise the draft before publishing.
+8. **Publish:** Freeze the content and issue a share link.
+9. **View:** Anyone with the link can open the calendar. Signed-in users can
    also find calendars shared with them in their collection.
-7. **Open a day:** Show the day's prompt full-screen.
-8. **Delete:** Confirm deletion, remove the calendar, and revoke its link.
+10. **Open a day:** Show the day's prompt full-screen.
+11. **Delete:** Confirm deletion, remove the calendar, and revoke its link.
 
 ## Candidate activity types
 
@@ -80,6 +99,8 @@ supported set has not been finalized:
 
 - What exact fields does the creator provide before generation (for example,
   topic, skill level, and daily time budget)?
+- What exact content categories are disallowed beyond NSFW and dangerous
+  content, and how should a rejected request be explained?
 - How does a visitor save a link to the “Shared with me” collection?
 - How is each viewer's completion progress stored, and does viewing require an
   account to retain progress?
