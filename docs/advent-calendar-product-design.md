@@ -51,7 +51,11 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 - Every viewer follows the same day-availability schedule anchored to that
   shared start date.
 - A calendar entry can contain text and, when relevant, an image.
-- A coloring-page entry can be image-only, with an optional title.
+- Art entries are image-first and can be coloring pages or standalone images;
+  titles are optional.
+- Prompt entries use a few words over a subtle background.
+- Recipe entries usually combine an image with ingredients and steps, but can
+  be text-only when appropriate.
 - The day grid adapts to the screen, using a 4×6 or 6×4 arrangement as
   appropriate.
 - Days have distinct visuals for opened, currently openable, and unopenable
@@ -61,12 +65,11 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 ### AI-assisted creation
 
 - AI helps generate the calendar's daily content.
-- The creator selects an activity type and provides a goal prompt.
-- Activity type is a branching input: it determines the relevant follow-up
-  field, the entry format, and the first-day preview.
-- Examples: language practice asks for a target language; programming asks for
-  a programming language; guided reading asks for a topic or source; coloring
-  pages ask what to depict and use an image-first entry with an optional title.
+- The creator selects a calendar type and provides a separate goal prompt.
+- Calendar type describes the daily entry format, not just its subject. It
+  determines the relevant follow-up field, entry format, and first-day preview.
+- Subjects such as learning Italian, practicing programming, or reading about a
+  Wiki topic belong in the goal prompt or type-specific details.
 - A separate generator can generate the calendar's visual theme.
 - Free users choose a complete theme; paid users can customize individual
   theme parts. The available parts have not been defined.
@@ -115,10 +118,10 @@ These inputs should make the generated activities useful without making the
 creation form feel like a long questionnaire. They are recommendations, not
 final requirements:
 
-- **Activity type:** Choose the kind of activity, such as language practice,
-  programming, or guided reading.
-- **Goal prompt:** Describe what the creator wants the 24 days to help someone
-  learn or do.
+- **Calendar type:** Choose a daily entry format such as art, prompt, recipe,
+  quiz, challenge, or mini-lesson.
+- **Goal prompt:** Describe what the creator wants the 24 days to be about or
+  help someone do.
 - **Daily time:** Optionally set how long an activity should take.
 - **Difficulty progression:** Optionally increase difficulty across the
   calendar.
@@ -127,24 +130,29 @@ final requirements:
 
 ## Activity-type effects
 
-Activity type is not just a label. It selects the generation path and changes
-which details are relevant, what a calendar entry contains, and what the creator
-sees in the Day 1 preview. This affects calendar creation only: after
-publication, the shared calendar content remains fixed and identical for all
-viewers.
+Calendar type changes which details are relevant, what a calendar entry
+contains, and what the creator sees in the Day 1 preview. This affects calendar
+creation only: after publication, the shared calendar content remains fixed and
+identical for all viewers.
 
 The prototype demonstrates this with local preview changes only. It does not
 generate or save calendar content.
 
-## Candidate activity types
+## Current prototype calendar types
 
-These examples have been discussed as possible calendar types, but the initial
-supported set has not been finalized:
+These formats are included in the prototype's calendar-type dropdown:
 
-- Language practice
-- Programming exercises
-- Guided reading or topic exploration
-- Coloring pages
+- **Art:** Image-first; the creator chooses a coloring page or standalone image.
+  A title is optional.
+- **Prompt:** A short prompt shown over a subtle background.
+- **Recipe:** An image with recipe text, ingredients, and steps; a text-only
+  entry is also valid.
+- **Quiz:** A question followed by a fixed answer and brief explanation.
+- **Challenge:** A concrete task with clear steps or a completion cue.
+- **Mini-lesson:** A concise explanation with an example and optional source.
+
+Language, programming, and Wiki topics are goals or subject presets, not
+separate calendar types.
 
 ## Open product decisions
 
@@ -162,7 +170,7 @@ supported set has not been finalized:
   unable to create another until the original 25-day window ends?
 - Does deleting a calendar erase its associated viewer progress?
 - What paid plans, calendar limits, and billing provider should be used?
-- Should guided-reading activities include verified source links?
+- Should mini-lessons include verified source links?
 
 ## Implementation notes
 

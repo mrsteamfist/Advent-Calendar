@@ -5,66 +5,95 @@ import { AppLayout } from "./_shared/AppLayout";
 const guideRoute = "/__mockup/preview/advent-calendar-flow/CalendarGuide";
 
 const activityTypes = {
-  language: {
-    label: "Language practice",
-    detailLabel: "Which language should the calendar practice?",
-    detailValue: "Italian",
-    outputLabel: "TEXT-BASED ACTIVITY",
-    outputDescription: "A short language exercise and example phrase for each day.",
-    previewEyebrow: "TODAY’S LANGUAGE PRACTICE",
-    imageOnly: false,
-    samples: {
-      gentle: { label: "Gentle start", title: "Say your first Italian phrase", text: "Practice a short greeting, then say it once aloud and once in a message.", time: "5 minutes" },
-      curious: { label: "A little stretch", title: "Order a coffee", text: "Build a small café conversation from a greeting, an order, and a thank-you.", time: "10 minutes" },
-      focused: { label: "More focused", title: "Keep a conversation going", text: "Use a question and a follow-up to turn a one-line exchange into a short conversation.", time: "15 minutes" },
-    },
-  },
-  programming: {
-    label: "Programming exercises",
-    detailLabel: "Which programming language should the activities use?",
-    detailValue: "Python",
-    outputLabel: "TEXT-BASED ACTIVITY",
-    outputDescription: "A coding task with clear instructions for each day.",
-    previewEyebrow: "TODAY’S CODING EXERCISE",
-    imageOnly: false,
-    samples: {
-      gentle: { label: "Gentle start", title: "Make your first output", text: "Write a one-line program that prints a greeting. Run it, then change the greeting and run it again.", time: "5 minutes" },
-      curious: { label: "A little stretch", title: "Turn a pattern into a loop", text: "Repeat a short sequence of instructions with a loop. Change the number of repeats and notice what changes.", time: "10 minutes" },
-      focused: { label: "More focused", title: "Add a small decision", text: "Ask for a name, then use a condition to show a different greeting for two different answers.", time: "15 minutes" },
-    },
-  },
-  reading: {
-    label: "Guided reading",
-    detailLabel: "What topic or source should guide the reading?",
-    detailValue: "A short article about the northern lights",
-    outputLabel: "TEXT + SOURCE",
-    outputDescription: "A short reading invitation with a source or article to explore.",
-    previewEyebrow: "TODAY’S READING",
-    imageOnly: false,
-    samples: {
-      gentle: { label: "Gentle start", title: "Find one surprising detail", text: "Read the opening of a short article about the northern lights. Save one detail you did not know.", time: "5 minutes" },
-      curious: { label: "A little stretch", title: "Follow one open question", text: "Choose a question from the article and follow its source or reference for one more step.", time: "10 minutes" },
-      focused: { label: "More focused", title: "Connect two ideas", text: "Compare two details from your reading and write one sentence about how they fit together.", time: "15 minutes" },
-    },
-  },
-  coloring: {
-    label: "Coloring pages",
-    detailLabel: "What would you like each page to show?",
-    detailValue: "Winter woodland animals",
-    outputLabel: "IMAGE-ONLY ENTRY",
-    outputDescription: "Each day is an illustration; a short title is optional.",
-    previewEyebrow: "OPTIONAL PAGE TITLE",
+  art: {
+    label: "Art",
+    detailLabel: "What should the art show?",
+    detailValue: "A winter woodland scene",
+    outputLabel: "IMAGE-FIRST ENTRY",
+    outputDescription: "Choose a coloring page or a finished image; a title is optional.",
+    previewEyebrow: "OPTIONAL TITLE",
     imageOnly: true,
     samples: {
-      gentle: { label: "Gentle start", title: "A tiny winter fox", text: "Image-only coloring page. A title is optional.", time: "" },
-      curious: { label: "A little stretch", title: "Woodland friends", text: "Image-only coloring page. A title is optional.", time: "" },
-      focused: { label: "More focused", title: "A snowy forest scene", text: "Image-only coloring page. A title is optional.", time: "" },
+      gentle: { label: "Coloring page", title: "A tiny winter fox", text: "Image-only coloring page. A title is optional.", time: "" },
+      curious: { label: "Finished image", title: "A quiet snowy forest", text: "Standalone image. A title is optional.", time: "" },
+      focused: { label: "Coloring page", title: "Woodland friends", text: "Image-only coloring page. A title is optional.", time: "" },
+    },
+  },
+  prompt: {
+    label: "Prompt",
+    detailLabel: "What should each day's prompt invite?",
+    detailValue: "Notice one small thing that made today better",
+    outputLabel: "SHORT TEXT + SOFT BACKGROUND",
+    outputDescription: "A few words over a quiet, low-contrast background.",
+    previewEyebrow: "TODAY’S PROMPT",
+    imageOnly: false,
+    samples: {
+      gentle: { label: "Gentle start", title: "What felt like a small win today?", text: "A few words are enough. Let the day settle before you answer.", time: "" },
+      curious: { label: "A little stretch", title: "What would you like to make more room for?", text: "Name one thing you want to carry into tomorrow.", time: "" },
+      focused: { label: "More focused", title: "What changed when you kept showing up?", text: "Notice a detail you might have missed at the start.", time: "" },
+    },
+  },
+  recipe: {
+    label: "Recipe",
+    detailLabel: "What kind of recipes should appear?",
+    detailValue: "Easy, cozy winter breakfasts",
+    outputLabel: "IMAGE + RECIPE",
+    outputDescription: "Pair a food image with ingredients and steps; some days may be text-only.",
+    previewEyebrow: "TODAY’S RECIPE",
+    imageOnly: false,
+    samples: {
+      gentle: { label: "Simple", title: "Warm apple porridge", text: "Oats simmered with apple, cinnamon, and a little maple. Ready in one pot.", time: "15 min · 5 ingredients" },
+      curious: { label: "A little more", title: "Crisp-edged potato cakes", text: "Grated potato, herbs, and a hot pan make a cozy savory breakfast.", time: "25 min · 7 ingredients" },
+      focused: { label: "Weekend recipe", title: "Spiced pear loaf", text: "A tender loaf with ripe pears, warm spice, and a crunchy oat top.", time: "50 min · 9 ingredients" },
+    },
+  },
+  quiz: {
+    label: "Quiz",
+    detailLabel: "What should the quiz cover?",
+    detailValue: "Everyday nature and winter traditions",
+    outputLabel: "QUESTION + ANSWER REVEAL",
+    outputDescription: "A question appears first, followed by a fixed answer and explanation.",
+    previewEyebrow: "TODAY’S QUESTION",
+    imageOnly: false,
+    samples: {
+      gentle: { label: "One question", title: "Which birds stay through winter?", text: "A small question to make you look twice at the world outside.", time: "Answer and explanation included" },
+      curious: { label: "A little stretch", title: "Why do some leaves change color?", text: "Choose an answer, then reveal the short explanation.", time: "Answer and explanation included" },
+      focused: { label: "More to think about", title: "How do animals prepare for winter?", text: "Connect a few clues before checking the answer.", time: "Answer and explanation included" },
+    },
+  },
+  challenge: {
+    label: "Challenge",
+    detailLabel: "What should each day ask someone to try?",
+    detailValue: "Small creative exercises that fit into a few minutes",
+    outputLabel: "TASK + COMPLETION CUE",
+    outputDescription: "A concrete action with a few clear steps or constraints.",
+    previewEyebrow: "TODAY’S CHALLENGE",
+    imageOnly: false,
+    samples: {
+      gentle: { label: "Small first step", title: "Make something from three lines", text: "Use only three lines. Turn them into a tiny drawing, pattern, or idea.", time: "One small task" },
+      curious: { label: "Try a new way", title: "Change one everyday routine", text: "Pick one small habit and try doing it in a different order today.", time: "One small task" },
+      focused: { label: "Build on it", title: "Combine two things you learned", text: "Use two ideas from earlier days to make one small finished thing.", time: "One small task" },
+    },
+  },
+  lesson: {
+    label: "Mini-lesson",
+    detailLabel: "What should the mini-lessons teach?",
+    detailValue: "One useful idea about how plants grow",
+    outputLabel: "IDEA + EXAMPLE",
+    outputDescription: "A short explanation with an example and an optional source.",
+    previewEyebrow: "TODAY’S MINI-LESSON",
+    imageOnly: false,
+    samples: {
+      gentle: { label: "One idea", title: "Plants lean toward light", text: "A shoot can grow toward a light source. This response is called phototropism.", time: "Example: turn a plant" },
+      curious: { label: "Add an example", title: "Roots follow water", text: "Roots can grow toward moisture in the soil, helping a plant find what it needs.", time: "Example: follow the damp soil" },
+      focused: { label: "Connect the ideas", title: "Leaves help make food", text: "Leaves use light, water, and carbon dioxide to make sugars the plant can use.", time: "Example: trace the ingredients" },
     },
   },
 } as const;
 
 type ActivityKind = keyof typeof activityTypes;
-type SampleKind = keyof typeof activityTypes.programming.samples;
+type SampleKind = keyof typeof activityTypes.art.samples;
+type ArtMode = "coloring" | "image";
 
 const themeOptions = [
   { name: "Pine & paper", note: "Included", kind: "pine" },
@@ -86,8 +115,9 @@ function ThemeSwatch({ kind }: { kind: string }) {
 }
 
 export function Generator() {
-  const [activityType, setActivityType] = useState<ActivityKind>("programming");
-  const [activityDetail, setActivityDetail] = useState<string>(activityTypes.programming.detailValue);
+  const [activityType, setActivityType] = useState<ActivityKind>("recipe");
+  const [activityDetail, setActivityDetail] = useState<string>(activityTypes.recipe.detailValue);
+  const [artMode, setArtMode] = useState<ArtMode>("coloring");
   const [sample, setSample] = useState<SampleKind>("gentle");
   const activeActivity = activityTypes[activityType];
   const selectedSamples = activeActivity.samples;
@@ -99,9 +129,9 @@ export function Generator() {
         <div className="generator-intro">
           <div>
             <p className="advent-flow__eyebrow">A small ritual, made for you</p>
-            <h1 className="advent-flow__display">Make room for a little learning.</h1>
+            <h1 className="advent-flow__display">Make room for a little wonder.</h1>
             <p className="advent-flow__body generator-intro__copy">
-              Start with one thing you’ve been meaning to learn. We’ll shape it into 24 gentle invitations, one day at a time.
+              Start with a goal, theme, or idea. We’ll shape it into 24 little surprises, one day at a time.
             </p>
           </div>
           <div className="generator-step" aria-label="Step 1 of 2">
@@ -118,12 +148,12 @@ export function Generator() {
               <span className="generator-kicker">First, the good part</span>
               <span className="generator-section-count">01 / 03</span>
             </div>
-            <label className="generator-label" id="goal-heading" htmlFor="learning-goal">What would you like to learn?</label>
-            <p className="generator-help">A skill, a subject, or simply something you’re curious about.</p>
+            <label className="generator-label" id="goal-heading" htmlFor="learning-goal">What should this calendar be about?</label>
+            <p className="generator-help">Describe the goal, theme, or idea you want to build around.</p>
             <textarea
               id="learning-goal"
               className="generator-textarea"
-              defaultValue="Build confidence writing small Python programs"
+              defaultValue="Make winter days feel a little cozier"
               rows={3}
               aria-describedby="goal-note"
             />
@@ -134,10 +164,10 @@ export function Generator() {
             <div className="generator-divider" />
 
             <div className="generator-section-heading">
-              <span className="generator-kicker">Choose an activity type</span>
+              <span className="generator-kicker">Choose a calendar type</span>
               <span className="generator-section-count">02 / 03</span>
             </div>
-            <label className="generator-label" htmlFor="activity-type">What kind of thing are you making?</label>
+            <label className="generator-label" htmlFor="activity-type">Type of calendar</label>
             <div className="generator-select-wrap">
               <select
                 className="generator-select"
@@ -148,18 +178,36 @@ export function Generator() {
                   setActivityType(nextType);
                   setActivityDetail(activityTypes[nextType].detailValue);
                   setSample("gentle");
+                  setArtMode("coloring");
                 }}
               >
-                <option value="language">Language practice</option>
-                <option value="programming">Programming exercises</option>
-                <option value="reading">Guided reading</option>
-                <option value="coloring">Coloring pages</option>
+                <option value="art">Art</option>
+                <option value="prompt">Prompt</option>
+                <option value="recipe">Recipe</option>
+                <option value="quiz">Quiz</option>
+                <option value="challenge">Challenge</option>
+                <option value="lesson">Mini-lesson</option>
               </select>
               <ChevronDown size={17} aria-hidden="true" />
             </div>
             <p className="generator-help generator-help--tight">
-              This choice changes the follow-up details, the activity format, and the Day 1 preview.
+              The type changes the details, daily entry format, and Day 1 preview.
             </p>
+
+            {activityType === "art" && (
+              <label className="generator-detail-label" htmlFor="art-mode">
+                Art format
+                <select
+                  id="art-mode"
+                  className="generator-detail-select"
+                  value={artMode}
+                  onChange={(event) => setArtMode(event.target.value as ArtMode)}
+                >
+                  <option value="coloring">Coloring page</option>
+                  <option value="image">Standalone image</option>
+                </select>
+              </label>
+            )}
 
             <label className="generator-detail-label" htmlFor="activity-detail">{activeActivity.detailLabel}</label>
             <input
@@ -176,7 +224,7 @@ export function Generator() {
             <label className="generator-check">
               <input type="checkbox" />
               <span className="generator-check__box"><Check size={13} /></span>
-              <span className="generator-check__copy"><strong>Make each day more difficult</strong><small>Begin with simpler activities and increase the challenge over time.</small></span>
+              <span className="generator-check__copy"><strong>Make each day more difficult</strong><small>Increase complexity across 24 days where it fits this type.</small></span>
             </label>
 
             <div className="generator-divider" />
@@ -217,8 +265,11 @@ export function Generator() {
               </div>
               <div className="generator-paper-preview">
                 <div className="generator-paper-preview__topline"><span>YOUR DAY ONE</span><span>01 / 24</span></div>
-                <div className={`generator-paper-preview__art ${activeActivity.imageOnly ? "generator-paper-preview__art--coloring" : ""}`} aria-hidden="true">
-                  {activeActivity.imageOnly ? (
+                <div
+                  className={`generator-paper-preview__art generator-paper-preview__art--${activityType} ${activityType === "art" && artMode === "coloring" ? "generator-paper-preview__art--coloring" : ""}`}
+                  aria-hidden="true"
+                >
+                  {activityType === "art" && artMode === "coloring" ? (
                     <svg className="generator-coloring-illustration" viewBox="0 0 360 150" fill="none">
                       <path d="M180 132V67M180 95C157 88 146 72 144 54C166 57 180 69 180 95ZM180 106C202 97 216 80 217 60C196 64 182 79 180 106Z" />
                       <path d="M179 67C165 54 164 38 172 25C185 35 190 49 179 67ZM181 83C197 70 202 53 196 38C182 48 176 63 181 83Z" />
@@ -226,7 +277,19 @@ export function Generator() {
                       <circle cx="180" cy="35" r="14" />
                       <path d="M160 132H200M76 132H284" />
                     </svg>
-                  ) : (
+                  ) : activityType === "recipe" ? (
+                    <svg className="generator-recipe-illustration" viewBox="0 0 360 150" fill="none">
+                      <circle cx="181" cy="79" r="48" fill="#F7E7C8" />
+                      <path d="M125 84C130 116 149 132 181 132C213 132 232 116 237 84H125Z" fill="#F8F1DE" stroke="#506D51" strokeWidth="3" />
+                      <path d="M139 86C146 103 159 111 181 111C203 111 216 103 223 86H139Z" fill="#D99A58" />
+                      <path d="M155 70C163 64 170 64 177 70M187 68C195 62 203 64 209 70" stroke="#789263" strokeWidth="4" strokeLinecap="round" />
+                      <path d="M167 46C161 38 165 31 170 26M190 46C184 37 188 31 194 26" stroke="#FFF9EA" strokeWidth="3" strokeLinecap="round" />
+                      <circle cx="169" cy="81" r="4" fill="#A94D3F" />
+                      <circle cx="197" cy="78" r="4" fill="#A94D3F" />
+                    </svg>
+                  ) : activityType === "prompt" ? (
+                    <span className="generator-prompt-backdrop" />
+                  ) : activityType === "art" ? (
                     <>
                       <span className="generator-art__sun" />
                       <span className="generator-art__hill generator-art__hill--back" />
@@ -235,17 +298,45 @@ export function Generator() {
                       <span className="generator-art__tree generator-art__tree--two" />
                       <span className="generator-art__star" />
                     </>
+                  ) : (
+                    <span className={`generator-format-mark generator-format-mark--${activityType}`}>
+                      {activityType === "quiz" ? "Q?" : activityType === "challenge" ? "TRY" : "IDEA"}
+                    </span>
                   )}
                 </div>
                 <div className="generator-paper-preview__content">
                   <span className="generator-paper-preview__eyebrow">{activeActivity.previewEyebrow}</span>
                   <h2>{activeSample.title}</h2>
                   {!activeActivity.imageOnly && <p>{activeSample.text}</p>}
-                  {activeActivity.imageOnly ? (
-                    <span className="generator-image-note">Image-only page · title optional</span>
-                  ) : (
-                    <span className="generator-time"><Clock3 size={13} /> About {activeSample.time}</span>
+                  {activityType === "recipe" && (
+                    <div className="generator-entry-extra">
+                      <strong>INGREDIENTS &amp; STEPS</strong>
+                      <span>Simple ingredients, then a few clear steps.</span>
+                    </div>
                   )}
+                  {activityType === "quiz" && (
+                    <div className="generator-entry-extra">
+                      <strong>AFTER YOU ANSWER</strong>
+                      <span>Reveal the answer and a short explanation.</span>
+                    </div>
+                  )}
+                  {activityType === "challenge" && (
+                    <div className="generator-entry-extra">
+                      <strong>TO TRY TODAY</strong>
+                      <span>One clear task with a simple done cue.</span>
+                    </div>
+                  )}
+                  {activityType === "lesson" && (
+                    <div className="generator-entry-extra">
+                      <strong>EXAMPLE</strong>
+                      <span>{activeSample.time}; an optional source can add context.</span>
+                    </div>
+                  )}
+                  {activeActivity.imageOnly ? (
+                    <span className="generator-image-note">{artMode === "coloring" ? "Coloring page" : "Standalone image"} · title optional</span>
+                  ) : activityType === "recipe" ? (
+                    <span className="generator-time"><Clock3 size={13} /> About {activeSample.time}</span>
+                  ) : null}
                 </div>
                 <div className="generator-paper-preview__footer"><span>ONE THING AT A TIME</span><span>01 — 24</span></div>
               </div>
@@ -255,8 +346,8 @@ export function Generator() {
             <div className="generator-example-card">
               <div className="generator-example-head">
                 <div>
-                  <span className="generator-kicker">Same goal, different feel</span>
-                  <h3>See how your choices shape a day.</h3>
+              <span className="generator-kicker">A few sample entries</span>
+              <h3>See how the day can change.</h3>
                 </div>
                 <WandSparkles size={19} strokeWidth={1.6} />
               </div>
@@ -276,7 +367,7 @@ export function Generator() {
               </div>
               <div className="generator-sample-explanation">
                 <Leaf size={15} />
-                <p><strong>{sample === "gentle" ? "A softer first step." : sample === "curious" ? "A playful prompt to explore." : "A longer practice to settle into."}</strong> Your activity mix and difficulty setting guide the format, pace, and time commitment—never a rigid lesson plan.</p>
+                <p><strong>{sample === "gentle" ? "A softer first step." : sample === "curious" ? "A playful prompt to explore." : "A more involved entry."}</strong> Your goal, type, and optional difficulty setting shape the days. Everyone sees the same published content.</p>
               </div>
             </div>
           </aside>
@@ -331,6 +422,8 @@ export function Generator() {
          .generator-detail-label { display:block; margin-top:14px; color:#526b57; font-size:10px; font-weight:750; }
          .generator-detail-input { width:100%; height:40px; margin-top:7px; padding:0 13px; border:1px solid #e2d9c8; border-radius:8px; outline:none; background:#fcfaf4; color:var(--af-ink); font-size:11px; }
          .generator-detail-input:focus { border-color:#94a78e; box-shadow:0 0 0 3px rgba(40,92,73,.08); }
+         .generator-detail-select { display:block; width:100%; height:40px; margin-top:7px; padding:0 12px; border:1px solid #e2d9c8; border-radius:8px; outline:none; background:#fcfaf4; color:var(--af-ink); font-size:11px; }
+         .generator-detail-select:focus { border-color:#94a78e; box-shadow:0 0 0 3px rgba(40,92,73,.08); }
          .generator-output-note { display:flex; align-items:center; gap:9px; margin-top:9px; color:#7c8274; font-size:9px; line-height:1.45; }
          .generator-output-note__label { flex:none; padding:4px 6px; border:1px solid #e4dece; border-radius:4px; background:#f5f1e7; color:#6f775f; font-size:7px; font-weight:800; letter-spacing:.08em; }
         .generator-check { display:flex; align-items:flex-start; gap:11px; margin-top:17px; cursor:pointer; }
@@ -389,10 +482,22 @@ export function Generator() {
         .generator-art__star { position:absolute; z-index:2; top:20px; left:29%; width:5px; height:5px; border-radius:50%; background:#fff4d6; box-shadow:0 0 0 3px rgba(255,244,214,.22); }
          .generator-paper-preview__art--coloring { display:grid; place-items:center; background:#f3efdf; }
          .generator-coloring-illustration { width:100%; height:100%; max-width:280px; stroke:#4d6651; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+         .generator-paper-preview__art--prompt { display:grid; place-items:center; height:70px; background:linear-gradient(125deg,#eeeadc,#f4f0e5 54%,#e7e9dc); }
+         .generator-prompt-backdrop { width:78%; height:36px; border-top:1px solid rgba(112,126,102,.18); border-bottom:1px solid rgba(112,126,102,.18); border-radius:50%; background:rgba(255,253,247,.22); }
+         .generator-paper-preview__art--recipe { display:grid; place-items:center; background:linear-gradient(135deg,#e8e4cf,#f0e9d8); }
+         .generator-recipe-illustration { width:100%; height:100%; max-width:280px; }
+         .generator-paper-preview__art--quiz,.generator-paper-preview__art--challenge,.generator-paper-preview__art--lesson { display:grid; place-items:center; background:#e9eadc; }
+         .generator-paper-preview__art--challenge { background:#eee6d6; }
+         .generator-paper-preview__art--lesson { background:#e1e9df; }
+         .generator-format-mark { display:grid; place-items:center; width:49px; height:49px; border:1px solid rgba(75,101,79,.4); border-radius:50%; color:#536b54; font-family:Georgia,serif; font-size:17px; }
+         .generator-format-mark--challenge { border-radius:13px 13px 13px 3px; color:#966346; border-color:rgba(150,99,70,.4); font-family:inherit; font-size:10px; font-weight:800; letter-spacing:.08em; }
+         .generator-format-mark--lesson { border-radius:5px; color:#4f7160; }
         .generator-paper-preview__content { padding:15px 18px 12px; }
         .generator-paper-preview__eyebrow { color:#a34e4b; font-size:7px; font-weight:800; letter-spacing:.16em; }
         .generator-paper-preview__content h2 { margin:6px 0 5px; color:#254337; font-family:Georgia,serif; font-size:22px; font-weight:500; letter-spacing:-.03em; }
         .generator-paper-preview__content p { min-height:38px; margin:0; color:#69756a; font-family:Georgia,serif; font-size:10px; line-height:1.55; }
+         .generator-entry-extra { display:grid; gap:3px; margin-top:9px; padding:8px 9px; border-left:2px solid #c6b891; background:rgba(240,236,222,.58); color:#70786a; font-size:8px; line-height:1.45; }
+         .generator-entry-extra strong { color:#6b755e; font-size:7px; letter-spacing:.1em; }
          .generator-image-note { display:inline-flex; margin-top:8px; color:#77806e; font-size:9px; }
         .generator-time { display:inline-flex; align-items:center; gap:5px; margin-top:10px; color:#7a806f; font-size:8px; }
         .generator-paper-preview__footer { border-top:1px solid rgba(165,148,111,.2); }
