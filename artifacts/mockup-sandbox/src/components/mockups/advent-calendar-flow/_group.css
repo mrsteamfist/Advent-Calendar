@@ -1,0 +1,198 @@
+.advent-flow {
+  --af-ink: #193b32;
+  --af-ink-muted: #6f7d71;
+  --af-evergreen: #285c49;
+  --af-evergreen-deep: #173d31;
+  --af-cranberry: #ad4750;
+  --af-gold: #c18a42;
+  --af-paper: #faf7ef;
+  --af-paper-deep: #f1eadc;
+  --af-card: #fffdf8;
+  --af-line: #e6dece;
+  --af-shadow: 0 18px 50px rgba(36, 54, 42, 0.09);
+  min-height: 100vh;
+  color: var(--af-ink);
+  background:
+    radial-gradient(ellipse at 80% 0%, rgba(216, 190, 135, 0.16), transparent 32rem),
+    var(--af-paper);
+  font-family: "DM Sans", "Avenir Next", Avenir, sans-serif;
+}
+
+.advent-flow *,
+.advent-flow *::before,
+.advent-flow *::after {
+  box-sizing: border-box;
+}
+
+.advent-flow a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.advent-flow button,
+.advent-flow input,
+.advent-flow textarea,
+.advent-flow select {
+  font: inherit;
+}
+
+.advent-flow__topbar {
+  min-height: 78px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 0 clamp(22px, 5vw, 72px);
+  border-bottom: 1px solid rgba(86, 101, 78, 0.12);
+  background: rgba(250, 247, 239, 0.84);
+}
+
+.advent-flow__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--af-evergreen-deep);
+}
+
+.advent-flow__brand-mark {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px 11px 11px 4px;
+  background: var(--af-evergreen);
+  color: #fffdf8;
+  font-family: Georgia, serif;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.advent-flow__brand-name {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.advent-flow__nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 2.5vw, 34px);
+}
+
+.advent-flow__nav-link {
+  color: var(--af-ink-muted);
+  font-size: 13px;
+  font-weight: 650;
+  transition: color 160ms ease;
+}
+
+.advent-flow__nav-link:hover,
+.advent-flow__nav-link[data-active="true"] {
+  color: var(--af-evergreen-deep);
+}
+
+.advent-flow__profile {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #d8cbb6;
+  border-radius: 50%;
+  background: #eadfca;
+  color: var(--af-evergreen-deep);
+  font-family: Georgia, serif;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.advent-flow__main {
+  width: min(1180px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 46px 0 72px;
+}
+
+.advent-flow__eyebrow {
+  margin: 0;
+  color: var(--af-cranberry);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.advent-flow__display {
+  margin: 10px 0 0;
+  color: var(--af-evergreen-deep);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(34px, 5vw, 56px);
+  font-weight: 500;
+  letter-spacing: -0.055em;
+  line-height: 1.02;
+}
+
+.advent-flow__body {
+  color: var(--af-ink-muted);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.advent-flow__button {
+  min-height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 0 19px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--af-evergreen);
+  color: #fffdf8;
+  font-size: 13px;
+  font-weight: 750;
+  transition: background 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.advent-flow a.advent-flow__button {
+  color: #fffdf8;
+}
+
+.advent-flow a.advent-flow__button--soft {
+  color: var(--af-evergreen-deep);
+}
+
+.advent-flow__button:hover {
+  transform: translateY(-1px);
+  background: var(--af-evergreen-deep);
+  box-shadow: 0 8px 20px rgba(23, 61, 49, 0.18);
+}
+
+.advent-flow__button--soft {
+  border: 1px solid var(--af-line);
+  background: var(--af-card);
+  color: var(--af-evergreen-deep);
+}
+
+.advent-flow__button--soft:hover {
+  background: #f4efe5;
+}
+
+@media (max-width: 680px) {
+  .advent-flow__topbar {
+    min-height: 68px;
+    padding: 0 18px;
+  }
+
+  .advent-flow__nav {
+    gap: 14px;
+  }
+
+  .advent-flow__nav-link {
+    font-size: 12px;
+  }
+
+  .advent-flow__main {
+    width: min(100% - 32px, 560px);
+    padding: 32px 0 48px;
+  }
+}
