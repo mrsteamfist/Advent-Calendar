@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Day by Day"
+description = "A browser-based Advent calendar prototype with a demo login, calendar collection, a shared tutorial calendar, and a working local creator flow."
+version = "1.0.0"
+id = "artifacts/advent-calendar-prototype"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 24619
+
+[services.development]
+run = "pnpm --filter @workspace/advent-calendar-prototype run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/advent-calendar-prototype", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/advent-calendar-prototype/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "24619"
+BASE_PATH = "/"
