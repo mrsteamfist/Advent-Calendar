@@ -19,6 +19,20 @@ const activityTypes = {
       focused: { label: "Coloring page", title: "Woodland friends", text: "Image-only coloring page. A title is optional.", time: "" },
     },
   },
+  build: {
+    label: "Build",
+    detailLabel: "What should the build images inspire?",
+    detailValue: "Small winter-inspired objects someone could 3D print",
+    outputLabel: "IMAGE-ONLY BUILD REFERENCE",
+    outputDescription: "Each day shows an image to model or make. The app does not create a 3D model or STL file.",
+    previewEyebrow: "BUILD REFERENCE",
+    imageOnly: true,
+    samples: {
+      gentle: { label: "Pocket planter", title: "", text: "", time: "" },
+      curious: { label: "Cable holder", title: "", text: "", time: "" },
+      focused: { label: "Window ornament", title: "", text: "", time: "" },
+    },
+  },
   prompt: {
     label: "Prompt",
     detailLabel: "What should each day's prompt invite?",
@@ -182,6 +196,7 @@ export function Generator() {
                 }}
               >
                 <option value="art">Art</option>
+                <option value="build">Build</option>
                 <option value="prompt">Prompt</option>
                 <option value="recipe">Recipe</option>
                 <option value="quiz">Quiz</option>
@@ -287,6 +302,15 @@ export function Generator() {
                       <circle cx="169" cy="81" r="4" fill="#A94D3F" />
                       <circle cx="197" cy="78" r="4" fill="#A94D3F" />
                     </svg>
+                  ) : activityType === "build" ? (
+                    <svg className="generator-build-illustration" viewBox="0 0 360 150" fill="none">
+                      <path d="M180 28L245 62L180 96L115 62L180 28Z" fill="#E7D7B8" stroke="#54715A" strokeWidth="3" strokeLinejoin="round" />
+                      <path d="M115 62L180 96V135L115 101V62Z" fill="#759074" stroke="#54715A" strokeWidth="3" strokeLinejoin="round" />
+                      <path d="M245 62L180 96V135L245 101V62Z" fill="#55765D" stroke="#54715A" strokeWidth="3" strokeLinejoin="round" />
+                      <path d="M143 62L180 43L217 62L180 81L143 62Z" fill="#F6EFDC" stroke="#54715A" strokeWidth="2" strokeLinejoin="round" />
+                      <path d="M154 64L180 77L206 64" stroke="#C08B52" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M180 102V125" stroke="#D7E1C9" strokeWidth="3" strokeLinecap="round" />
+                    </svg>
                   ) : activityType === "prompt" ? (
                     <span className="generator-prompt-backdrop" />
                   ) : activityType === "art" ? (
@@ -304,40 +328,42 @@ export function Generator() {
                     </span>
                   )}
                 </div>
-                <div className="generator-paper-preview__content">
-                  <span className="generator-paper-preview__eyebrow">{activeActivity.previewEyebrow}</span>
-                  <h2>{activeSample.title}</h2>
-                  {!activeActivity.imageOnly && <p>{activeSample.text}</p>}
-                  {activityType === "recipe" && (
-                    <div className="generator-entry-extra">
-                      <strong>INGREDIENTS &amp; STEPS</strong>
-                      <span>Simple ingredients, then a few clear steps.</span>
-                    </div>
-                  )}
-                  {activityType === "quiz" && (
-                    <div className="generator-entry-extra">
-                      <strong>AFTER YOU ANSWER</strong>
-                      <span>Reveal the answer and a short explanation.</span>
-                    </div>
-                  )}
-                  {activityType === "challenge" && (
-                    <div className="generator-entry-extra">
-                      <strong>TO TRY TODAY</strong>
-                      <span>One clear task with a simple done cue.</span>
-                    </div>
-                  )}
-                  {activityType === "lesson" && (
-                    <div className="generator-entry-extra">
-                      <strong>EXAMPLE</strong>
-                      <span>{activeSample.time}; an optional source can add context.</span>
-                    </div>
-                  )}
-                  {activeActivity.imageOnly ? (
-                    <span className="generator-image-note">{artMode === "coloring" ? "Coloring page" : "Standalone image"} · title optional</span>
-                  ) : activityType === "recipe" ? (
-                    <span className="generator-time"><Clock3 size={13} /> About {activeSample.time}</span>
-                  ) : null}
-                </div>
+                {activityType !== "build" && (
+                  <div className="generator-paper-preview__content">
+                    <span className="generator-paper-preview__eyebrow">{activeActivity.previewEyebrow}</span>
+                    <h2>{activeSample.title}</h2>
+                    {!activeActivity.imageOnly && <p>{activeSample.text}</p>}
+                    {activityType === "recipe" && (
+                      <div className="generator-entry-extra">
+                        <strong>INGREDIENTS &amp; STEPS</strong>
+                        <span>Simple ingredients, then a few clear steps.</span>
+                      </div>
+                    )}
+                    {activityType === "quiz" && (
+                      <div className="generator-entry-extra">
+                        <strong>AFTER YOU ANSWER</strong>
+                        <span>Reveal the answer and a short explanation.</span>
+                      </div>
+                    )}
+                    {activityType === "challenge" && (
+                      <div className="generator-entry-extra">
+                        <strong>TO TRY TODAY</strong>
+                        <span>One clear task with a simple done cue.</span>
+                      </div>
+                    )}
+                    {activityType === "lesson" && (
+                      <div className="generator-entry-extra">
+                        <strong>EXAMPLE</strong>
+                        <span>{activeSample.time}; an optional source can add context.</span>
+                      </div>
+                    )}
+                    {activityType === "art" ? (
+                      <span className="generator-image-note">{artMode === "coloring" ? "Coloring page" : "Standalone image"} · title optional</span>
+                    ) : activityType === "recipe" ? (
+                      <span className="generator-time"><Clock3 size={13} /> About {activeSample.time}</span>
+                    ) : null}
+                  </div>
+                )}
                 <div className="generator-paper-preview__footer"><span>ONE THING AT A TIME</span><span>01 — 24</span></div>
               </div>
               <div className="generator-preview-caption"><span className="generator-caption-dot" /> Preview of your first day <span>·</span> Sample only</div>
@@ -486,6 +512,8 @@ export function Generator() {
          .generator-prompt-backdrop { width:78%; height:36px; border-top:1px solid rgba(112,126,102,.18); border-bottom:1px solid rgba(112,126,102,.18); border-radius:50%; background:rgba(255,253,247,.22); }
          .generator-paper-preview__art--recipe { display:grid; place-items:center; background:linear-gradient(135deg,#e8e4cf,#f0e9d8); }
          .generator-recipe-illustration { width:100%; height:100%; max-width:280px; }
+         .generator-paper-preview__art--build { display:grid; place-items:center; background:linear-gradient(135deg,#e4e8dd,#eee8d8); }
+         .generator-build-illustration { width:100%; height:100%; max-width:280px; }
          .generator-paper-preview__art--quiz,.generator-paper-preview__art--challenge,.generator-paper-preview__art--lesson { display:grid; place-items:center; background:#e9eadc; }
          .generator-paper-preview__art--challenge { background:#eee6d6; }
          .generator-paper-preview__art--lesson { background:#e1e9df; }

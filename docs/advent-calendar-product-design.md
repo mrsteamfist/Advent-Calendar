@@ -53,6 +53,9 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 - A calendar entry can contain text and, when relevant, an image.
 - Art entries are image-first and can be coloring pages or standalone images;
   titles are optional.
+- Build entries contain only a reference image for making an object, such as a
+  3D-printable design. The creator makes the model separately; the app does not
+  generate a 3D model or STL file.
 - Prompt entries use a few words over a subtle background.
 - Recipe entries usually combine an image with ingredients and steps, but can
   be text-only when appropriate.
@@ -118,8 +121,8 @@ These inputs should make the generated activities useful without making the
 creation form feel like a long questionnaire. They are recommendations, not
 final requirements:
 
-- **Calendar type:** Choose a daily entry format such as art, prompt, recipe,
-  quiz, challenge, or mini-lesson.
+- **Calendar type:** Choose a daily entry format such as art, build, prompt,
+  recipe, quiz, challenge, or mini-lesson.
 - **Goal prompt:** Describe what the creator wants the 24 days to be about or
   help someone do.
 - **Daily time:** Optionally set how long an activity should take.
@@ -144,6 +147,8 @@ These formats are included in the prototype's calendar-type dropdown:
 
 - **Art:** Image-first; the creator chooses a coloring page or standalone image.
   A title is optional.
+- **Build:** One image-only reference per day for an object someone can model or
+  make. The user creates the 3D model separately; no 3D model or STL is produced.
 - **Prompt:** A short prompt shown over a subtle background.
 - **Recipe:** An image with recipe text, ingredients, and steps; a text-only
   entry is also valid.
