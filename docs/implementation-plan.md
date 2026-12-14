@@ -14,17 +14,43 @@ Status labels used below:
   changing the product.
 - **Default (open)**: a placeholder for an open product decision.
 
+## Progress
+
+- **Phase 1 backend: written, not yet run on Replit.** It covers the schema
+  (`users`, `sessions`, `calendars`, `calendar_days`, `generation_events`),
+  Replit Auth (`/api/login`, `/api/callback`, `/api/logout`), `GET /api/me`,
+  owner calendar CRUD plus publish, and the public
+  `GET /api/shared/:shareToken`.
+- **What is verified:** unit tests for the rules and the public shared view
+  (`pnpm --filter @workspace/api-server run test`). A one-off smoke test of
+  every route also passed against an in-memory Postgres (PGlite); that
+  script is not in the repo.
+- **What still needs checking on Replit:**
+  1. Sign-in end to end. The OIDC issuer and claims match
+     `https://replit.com/oidc/.well-known/openid-configuration`. Confirm that
+     `redirect_uri` (built from the request's host) is the public domain.
+  2. Concurrent-create locking (`pg_advisory_xact_lock`, `FOR UPDATE`) on
+     real Postgres. PGlite runs one backend, so it could not prove this.
+- **Phase 1 frontend: not started.** The prototype still uses hard-coded
+  data. Next, replace its demo login and collection with
+  `useGetMe`/`useListCalendars` from `@workspace/api-client-react`.
+- **Proposed rule added:** publishing requires all 24 days to have content
+  (`incomplete_days`). Change it in `routes/calendars.ts` if the product
+  decides otherwise.
+- **Free-plan replacement:** a free user replaces a calendar by deleting the
+  current one, then creating a new one once the 25-day window has passed.
+
 ## 1. Where the repo stands today
 
 | Area | State |
 | --- | --- |
 | `artifacts/advent-calendar-prototype` | Vite + React UI ("Day by Day"). Everything is hard-coded in `src/App.tsx`: the tutorial calendar, the shared calendars, the days and the draft. No API calls, no persistence. |
 | `artifacts/mockup-sandbox` | Design canvas mockups (SignIn, Dashboard, Generator, CalendarGuide). Reference only, not shipped. |
-| `artifacts/api-server` | Express 5 server with only `GET /api/healthz`. Reads `PORT` from env (artifact `localPort` 8080). |
-| `lib/db` | Drizzle + `pg` wired to `DATABASE_URL`, **schema is empty**. |
-| `lib/api-spec` | `openapi.yaml` with only the health check; Orval generates `lib/api-zod` and `lib/api-client-react`. |
+| `artifacts/api-server` | Express 5 server: health, Replit Auth, `/me`, calendar CRUD and publish, public shared view. Rules in `src/lib/rules.ts`. Reads `PORT` (artifact `localPort` 8080) and requires `DATABASE_URL` and `SESSION_SECRET` at startup. |
+| `lib/db` | Drizzle + `pg` wired to `DATABASE_URL`. Phase 1 tables are defined in `src/schema/`. |
+| `lib/api-spec` | `openapi.yaml` covers the Phase 1 API; Orval generates `lib/api-zod` and `lib/api-client-react`. |
 | `scripts/post-merge.sh` | Runs `pnpm install` and `pnpm --filter db push` after every merge. **This fails if no database is provisioned**, because `drizzle.config.ts` throws without `DATABASE_URL`. |
-| Auth | None. The prototype's sign-in is a demo. |
+| Auth | Replit Auth in the API. The prototype's sign-in is still a demo and is not wired up yet. |
 | AI | None. Generation is simulated with local sample text. |
 | Image storage | None. |
 
@@ -52,10 +78,11 @@ changes often. The relevant Replit docs are linked at the end of this section.
 
 ### 2.2 Create the schema
 
-1. Add the tables from section 4 under `lib/db/src/schema/`, one file per
-   table, and export each from `lib/db/src/schema/index.ts`.
+1. The Phase 1 tables already exist in `lib/db/src/schema/`. Add later
+   tables there, one file per table, exported from `index.ts`.
 2. Run `pnpm --filter @workspace/db run push` to apply them to the
-   **development** database.
+   **development** database. Do this once right after provisioning; it
+   creates the `sessions` table, which sign-in needs.
 3. Never run `push-force` casually. It accepts destructive changes such as
    dropped columns without prompting. If push asks to drop or rename data,
    stop and check the change.
@@ -79,13 +106,14 @@ changes often. The relevant Replit docs are linked at the end of this section.
 
 | Secret | Purpose | When needed |
 | --- | --- | --- |
-| `SESSION_SECRET` | Signs session cookies | Phase 1 (auth) |
-| AI provider key, e.g. `ANTHROPIC_API_KEY` | Text generation | Phase 2 |
-| Image provider key | Theme thumbnails and day images | Phase 2 |
+| `SESSION_SECRET` | Signs session cookies. **The API will not start without it**, in the workspace or the published app | Now |
+| AI provider key, e.g. `ANTHROPIC_API_KEY` | Text generation | Phase 3 |
+| Image provider key | Theme thumbnails and day images | Phase 3 |
 | Billing keys (provider undecided) | Paid plans | Phase 4 |
 
-Auth via **Replit Auth** (proposed, see 3.1) needs no extra secret beyond what
-Replit provides.
+Replit Auth uses `REPL_ID`, which Replit provides, as its client id. No
+client secret is needed (public client with PKCE). Without `REPL_ID`,
+`/api/login` returns 503.
 
 ### 2.5 Object storage for images
 
@@ -260,8 +288,8 @@ generated files by hand.
 
 | Method & path | Auth | Purpose |
 | --- | --- | --- |
-| `GET /api/me` | session | Current user and plan, and next eligible generation date |
-| `GET /api/calendars` | session | Owned and saved calendars |
+| `GET /api/me` | session | Current user, plan, `canCreateCalendar` and next eligible generation date |
+| `GET /api/calendars` | session | Owned calendars (saved ones come later) |
 | `POST /api/calendars` | session | Create draft (checks plan limits and 25-day rule) |
 | `GET /api/calendars/:id` | owner | Full draft or published calendar |
 | `PATCH /api/calendars/:id` | owner | Edit draft fields and days (draft only) |
@@ -295,7 +323,10 @@ generated files by hand.
   window, and day unlocking across time zones and DST changes.
 - API tests for the share endpoint that confirm locked days never leak
   content and deleted calendars return 404.
-- Add `vitest` to the API server; none exists yet.
+- Tests use Node's built-in runner (`node --test`, TypeScript run
+  directly), so no test framework dependency is needed. Name files
+  `*.test.ts` under `artifacts/api-server/src`, and import local modules with
+  the `.ts` extension.
 
 ## 8. Local development note
 

@@ -2,14 +2,20 @@ openapi: 3.1.0
 info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
-  version: 0.1.0
-  description: API specification
+  version: 0.2.0
+  description: Day by Day advent calendar API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: account
+    description: The signed-in user
+  - name: calendars
+    description: Owner-only calendar management (session required)
+  - name: shared
+    description: Public, read-only access by share link
 paths:
   /healthz:
     get:
@@ -24,7 +30,211 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /me:
+    get:
+      operationId: getMe
+      tags: [account]
+      summary: Current user, plan and generation eligibility
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUser"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /calendars:
+    get:
+      operationId: listCalendars
+      tags: [calendars]
+      summary: Calendars the user owns
+      responses:
+        "200":
+          description: Owned calendars, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CalendarSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      operationId: createCalendar
+      tags: [calendars]
+      summary: Create a draft calendar
+      description: >
+        Enforces plan limits. Free accounts may own one calendar at a time and
+        create one every 25 days, counted from creation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCalendarRequest"
+      responses:
+        "201":
+          description: Draft created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Plan limit reached; offer an upgrade
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /calendars/{calendarId}:
+    parameters:
+      - $ref: "#/components/parameters/CalendarId"
+    get:
+      operationId: getCalendar
+      tags: [calendars]
+      summary: Full calendar, including all days
+      responses:
+        "200":
+          description: Calendar
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateCalendar
+      tags: [calendars]
+      summary: Edit a draft calendar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCalendarRequest"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Published"
+    delete:
+      operationId: deleteCalendar
+      tags: [calendars]
+      summary: Delete a calendar and revoke its share link
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /calendars/{calendarId}/publish:
+    parameters:
+      - $ref: "#/components/parameters/CalendarId"
+    post:
+      operationId: publishCalendar
+      tags: [calendars]
+      summary: Set Day 1, freeze the content and issue a share link
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishCalendarRequest"
+      responses:
+        "200":
+          description: Published
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Published"
+
+  /shared/{shareToken}:
+    parameters:
+      - name: shareToken
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getSharedCalendar
+      tags: [shared]
+      summary: Public view of a published calendar
+      description: Locked days are returned without content.
+      responses:
+        "200":
+          description: Calendar
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SharedCalendar"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
 components:
+  parameters:
+    CalendarId:
+      name: calendarId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Sign-in required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Not found (or not yours)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Published:
+      description: The calendar is published and cannot be changed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
   schemas:
     HealthStatus:
       type: object
@@ -34,3 +244,285 @@ components:
       required:
         - status
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          description: >
+            Machine-readable code, e.g. unauthorized, not_found,
+            validation_error, calendar_published, incomplete_days, free_calendar_limit,
+            paid_calendar_limit, generation_interval.
+        message:
+          type: string
+        nextEligibleAt:
+          type: string
+          format: date-time
+      required: [error, message]
+
+    Plan:
+      type: string
+      enum: [free, paid]
+
+    CalendarType:
+      type: string
+      enum: [art, build, prompt, recipe, quiz, challenge, mini_lesson]
+
+    CalendarStatus:
+      type: string
+      enum: [draft, published]
+
+    ArtMode:
+      type: string
+      enum: [coloring, image]
+
+    CalendarTheme:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        colors:
+          type: object
+          additionalProperties:
+            type: string
+        thumbnailKey:
+          type: string
+      required: [name]
+
+    CurrentUser:
+      type: object
+      properties:
+        id:
+          type: string
+        displayName:
+          type: string
+        email:
+          type: [string, "null"]
+        profileImageUrl:
+          type: [string, "null"]
+        plan:
+          $ref: "#/components/schemas/Plan"
+        canCreateCalendar:
+          type: boolean
+          description: Whether POST /calendars would succeed now.
+        createBlockedReason:
+          description: Why creating is blocked; null when canCreateCalendar is true.
+          oneOf:
+            - type: string
+              enum: [free_calendar_limit, paid_calendar_limit, generation_interval]
+            - type: "null"
+        nextEligibleGenerationAt:
+          description: >
+            End of the free 25-day generation interval, or null if it is not
+            running. Null does not mean the user can create: a free user may
+            still be blocked by owning a calendar (see canCreateCalendar).
+          type: [string, "null"]
+          format: date-time
+      required: [id, displayName, email, profileImageUrl, plan, canCreateCalendar, createBlockedReason, nextEligibleGenerationAt]
+
+    CalendarSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        goal:
+          type: string
+        type:
+          $ref: "#/components/schemas/CalendarType"
+        status:
+          $ref: "#/components/schemas/CalendarStatus"
+        theme:
+          $ref: "#/components/schemas/CalendarTheme"
+        startDate:
+          type: [string, "null"]
+          description: YYYY-MM-DD
+        timeZone:
+          type: string
+        shareToken:
+          type: [string, "null"]
+        unlockedDays:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        [id, title, goal, type, status, theme, startDate, timeZone, shareToken, unlockedDays, createdAt]
+
+    CalendarDay:
+      type: object
+      properties:
+        dayNumber:
+          type: integer
+          minimum: 1
+          maximum: 24
+        title:
+          type: [string, "null"]
+        body:
+          type: [string, "null"]
+        imageKey:
+          type: [string, "null"]
+        content:
+          type: object
+          additionalProperties: true
+      required: [dayNumber, title, body, imageKey, content]
+
+    CalendarDetail:
+      allOf:
+        - $ref: "#/components/schemas/CalendarSummary"
+        - type: object
+          properties:
+            typeDetail:
+              type: [string, "null"]
+            artMode:
+              oneOf:
+                - $ref: "#/components/schemas/ArtMode"
+                - type: "null"
+            dailyMinutes:
+              type: [integer, "null"]
+            progressiveDifficulty:
+              type: boolean
+            publishedAt:
+              type: [string, "null"]
+              format: date-time
+            days:
+              type: array
+              items:
+                $ref: "#/components/schemas/CalendarDay"
+          required: [typeDetail, artMode, dailyMinutes, progressiveDifficulty, publishedAt, days]
+
+    DayInput:
+      type: object
+      properties:
+        dayNumber:
+          type: integer
+          minimum: 1
+          maximum: 24
+        title:
+          type: [string, "null"]
+          maxLength: 200
+        body:
+          type: [string, "null"]
+          maxLength: 10000
+        content:
+          type: object
+          additionalProperties: true
+      required: [dayNumber]
+
+    CreateCalendarRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        goal:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        type:
+          $ref: "#/components/schemas/CalendarType"
+        typeDetail:
+          type: string
+          maxLength: 200
+        artMode:
+          $ref: "#/components/schemas/ArtMode"
+        dailyMinutes:
+          type: integer
+          minimum: 1
+          maximum: 240
+        progressiveDifficulty:
+          type: boolean
+        theme:
+          $ref: "#/components/schemas/CalendarTheme"
+      required: [title, goal, type, theme]
+
+    UpdateCalendarRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        goal:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        typeDetail:
+          type: [string, "null"]
+          maxLength: 200
+        artMode:
+          oneOf:
+            - $ref: "#/components/schemas/ArtMode"
+            - type: "null"
+        dailyMinutes:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 240
+        progressiveDifficulty:
+          type: boolean
+        theme:
+          $ref: "#/components/schemas/CalendarTheme"
+        days:
+          type: array
+          maxItems: 24
+          items:
+            $ref: "#/components/schemas/DayInput"
+
+    PublishCalendarRequest:
+      type: object
+      properties:
+        startDate:
+          type: string
+          pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+          description: Day 1, YYYY-MM-DD in timeZone
+        timeZone:
+          type: string
+          description: IANA time zone, e.g. America/New_York
+      required: [startDate, timeZone]
+
+    SharedDay:
+      type: object
+      properties:
+        dayNumber:
+          type: integer
+        state:
+          type: string
+          enum: [open, locked]
+        title:
+          type: [string, "null"]
+        body:
+          type: [string, "null"]
+        imageKey:
+          type: [string, "null"]
+        content:
+          type: [object, "null"]
+          additionalProperties: true
+      required: [dayNumber, state, title, body, imageKey, content]
+
+    SharedCalendar:
+      type: object
+      properties:
+        title:
+          type: string
+        goal:
+          type: string
+        type:
+          $ref: "#/components/schemas/CalendarType"
+        theme:
+          $ref: "#/components/schemas/CalendarTheme"
+        startDate:
+          type: string
+        timeZone:
+          type: string
+        unlockedDays:
+          type: integer
+        days:
+          type: array
+          items:
+            $ref: "#/components/schemas/SharedDay"
+      required: [title, goal, type, theme, startDate, timeZone, unlockedDays, days]

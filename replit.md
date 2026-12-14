@@ -11,8 +11,11 @@ Users create a 24-day learning calendar with AI-generated daily activities and t
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
 - `pnpm --filter @workspace/db run push` — push DB schema changes to the **development** database
+- `pnpm --filter @workspace/api-server run test` — unit tests for product rules (Node's built-in test runner)
 - Required env: `DATABASE_URL` — Postgres connection string, provided by Replit's Database tool (do not add it as a manual secret)
-- Later env: `SESSION_SECRET`, AI provider key(s), billing keys — see implementation plan §2.4
+- Required env: `SESSION_SECRET` — any long random string in Replit Secrets; the API refuses to start without it
+- Provided by Replit: `REPL_ID` (enables Replit Auth sign-in at `/api/login`)
+- Later env: AI provider key(s), billing keys — see implementation plan §2.4
 
 ## Stack
 
@@ -26,7 +29,7 @@ Users create a 24-day learning calendar with AI-generated daily activities and t
 ## Where things live
 
 - `artifacts/advent-calendar-prototype` — the web app (currently hard-coded demo data in `src/App.tsx`)
-- `artifacts/api-server` — Express API, routes in `src/routes/`
+- `artifacts/api-server` — Express API, routes in `src/routes/`; product rules in `src/lib/rules.ts`; Replit Auth in `src/lib/auth.ts`
 - `artifacts/mockup-sandbox` — design mockups, reference only
 - `lib/db/src/schema/` — DB schema source of truth (one file per table)
 - `lib/api-spec/openapi.yaml` — API contract source of truth; `lib/api-zod` and `lib/api-client-react` are generated from it
@@ -53,6 +56,7 @@ _Populate as you build._
 - Provision PostgreSQL before merging: `scripts/post-merge.sh` runs `db push`, and `lib/db/drizzle.config.ts` throws without `DATABASE_URL`.
 - Never run `push-force` against data you care about; it applies destructive changes without asking.
 - Check production schema changes before each publish; dev and prod are separate databases.
+- Import local TS files in api-server with the `.ts` extension when a test imports them (e.g. `../lib/rules.ts`); Node runs tests without a build step.
 - Frontend calls the API with relative `/api/...` paths (path routing on one domain).
 - Native binaries for non-Linux platforms are stripped in `pnpm-workspace.yaml`; build in Replit, not on macOS.
 

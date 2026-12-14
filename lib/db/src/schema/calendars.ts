@@ -1,0 +1,63 @@
+import {
+  boolean,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { usersTable } from "./users";
+import { artModeEnum, calendarStatusEnum, calendarTypeEnum } from "./enums";
+
+export type CalendarTheme = {
+  name: string;
+  colors?: Record<string, string>;
+  thumbnailKey?: string;
+};
+
+/**
+ * A 24-day calendar. Drafts are editable by the owner; once `status` is
+ * `published` the calendar and its days are an immutable snapshot.
+ * Soft-deleted rows (`deletedAt` set) must never be served.
+ */
+export const calendarsTable = pgTable(
+  "calendars",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "cascade" }),
+    status: calendarStatusEnum("status").notNull().default("draft"),
+    title: text("title").notNull(),
+    goal: text("goal").notNull(),
+    type: calendarTypeEnum("type").notNull(),
+    typeDetail: text("type_detail"),
+    artMode: artModeEnum("art_mode"),
+    dailyMinutes: integer("daily_minutes"),
+    progressiveDifficulty: boolean("progressive_difficulty")
+      .notNull()
+      .default(false),
+    theme: jsonb("theme").$type<CalendarTheme>().notNull(),
+    /** Day 1 for every viewer (YYYY-MM-DD in `timeZone`). */
+    startDate: date("start_date", { mode: "string" }),
+    /** IANA zone that defines midnight for day unlocking. */
+    timeZone: text("time_zone").notNull().default("UTC"),
+    /** Public share secret. Set on publish, cleared on delete. */
+    shareToken: text("share_token").unique(),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("calendars_owner_idx").on(table.ownerId)],
+);
+
+export type Calendar = typeof calendarsTable.$inferSelect;
+export type InsertCalendar = typeof calendarsTable.$inferInsert;

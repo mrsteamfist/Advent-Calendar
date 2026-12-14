@@ -1,0 +1,329 @@
+/**
+ * Owner-only calendar management. Every query is scoped to the signed-in
+ * owner and excludes soft-deleted rows; another user's calendar is a 404.
+ */
+import { Router, type IRouter } from "express";
+import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
+import {
+  CreateCalendarBody,
+  CreateCalendarResponse,
+  GetCalendarParams,
+  GetCalendarResponse,
+  ListCalendarsResponse,
+  PublishCalendarBody,
+  PublishCalendarResponse,
+  UpdateCalendarBody,
+  UpdateCalendarResponse,
+} from "@workspace/api-zod";
+import {
+  calendarDaysTable,
+  calendarsTable,
+  db,
+  generationEventsTable,
+} from "@workspace/db";
+import { requireAuth } from "../lib/auth";
+import { parseOrReject, sendError } from "../lib/http";
+import {
+  checkCreateEligibility,
+  DAYS_PER_CALENDAR,
+  isValidTimeZone,
+  newShareToken,
+} from "../lib/rules.ts";
+import { dayHasContent, toDetail, toSummary } from "../lib/serialize";
+
+const router: IRouter = Router();
+router.use("/calendars", requireAuth);
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function ownedCalendar(id: string, ownerId: string) {
+  return and(
+    eq(calendarsTable.id, id),
+    eq(calendarsTable.ownerId, ownerId),
+    isNull(calendarsTable.deletedAt),
+  );
+}
+
+async function loadDetail(tx: Tx | typeof db, id: string, ownerId: string) {
+  const [calendar] = await tx
+    .select()
+    .from(calendarsTable)
+    .where(ownedCalendar(id, ownerId));
+  if (!calendar) return null;
+  const days = await tx
+    .select()
+    .from(calendarDaysTable)
+    .where(eq(calendarDaysTable.calendarId, id));
+  return toDetail(calendar, days, new Date());
+}
+
+router.get("/calendars", async (req, res) => {
+  const rows = await db
+    .select()
+    .from(calendarsTable)
+    .where(
+      and(
+        eq(calendarsTable.ownerId, req.user!.id),
+        isNull(calendarsTable.deletedAt),
+      ),
+    )
+    .orderBy(desc(calendarsTable.createdAt));
+  const now = new Date();
+  res.json(ListCalendarsResponse.parse(rows.map((c) => toSummary(c, now))));
+});
+
+router.post("/calendars", async (req, res) => {
+  const body = parseOrReject(res, CreateCalendarBody, req.body);
+  if (!body) return;
+  const user = req.user!;
+
+  const result = await db.transaction(async (tx) => {
+    // Serialize creates per user so two requests can't both pass the limits.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${user.id}))`);
+
+    const [{ active }] = await tx
+      .select({ active: count() })
+      .from(calendarsTable)
+      .where(
+        and(
+          eq(calendarsTable.ownerId, user.id),
+          isNull(calendarsTable.deletedAt),
+        ),
+      );
+    const [last] = await tx
+      .select({ createdAt: generationEventsTable.createdAt })
+      .from(generationEventsTable)
+      .where(eq(generationEventsTable.userId, user.id))
+      .orderBy(desc(generationEventsTable.createdAt))
+      .limit(1);
+
+    const eligibility = checkCreateEligibility({
+      plan: user.plan,
+      activeOwnedCount: Number(active),
+      lastGenerationAt: last?.createdAt ?? null,
+      now: new Date(),
+    });
+    if (!eligibility.ok) return { kind: "blocked", eligibility } as const;
+
+    const [calendar] = await tx
+      .insert(calendarsTable)
+      .values({
+        ownerId: user.id,
+        title: body.title,
+        goal: body.goal,
+        type: body.type,
+        typeDetail: body.typeDetail ?? null,
+        artMode: body.type === "art" ? (body.artMode ?? "image") : null,
+        dailyMinutes: body.dailyMinutes ?? null,
+        progressiveDifficulty: body.progressiveDifficulty ?? false,
+        theme: body.theme,
+      })
+      .returning();
+    await tx.insert(calendarDaysTable).values(
+      Array.from({ length: DAYS_PER_CALENDAR }, (_, i) => ({
+        calendarId: calendar.id,
+        dayNumber: i + 1,
+      })),
+    );
+    await tx
+      .insert(generationEventsTable)
+      .values({ userId: user.id, calendarId: calendar.id });
+    return {
+      kind: "created",
+      detail: await loadDetail(tx, calendar.id, user.id),
+    } as const;
+  });
+
+  if (result.kind === "blocked") {
+    const e = result.eligibility;
+    const messages = {
+      free_calendar_limit:
+        "Free accounts can have one calendar at a time. Upgrade to keep it and create another.",
+      paid_calendar_limit: "You have reached your plan's calendar limit.",
+      generation_interval:
+        "Free accounts can create a calendar every 25 days. Upgrade to create one now.",
+    } as const;
+    sendError(res, 403, e.reason, messages[e.reason], {
+      nextEligibleAt: e.nextEligibleAt,
+    });
+    return;
+  }
+  res.status(201).json(CreateCalendarResponse.parse(result.detail));
+});
+
+router.get("/calendars/:calendarId", async (req, res) => {
+  const params = parseOrReject(res, GetCalendarParams, req.params);
+  if (!params) return;
+  const detail = await loadDetail(db, params.calendarId, req.user!.id);
+  if (!detail) {
+    sendError(res, 404, "not_found", "Calendar not found.");
+    return;
+  }
+  res.json(GetCalendarResponse.parse(detail));
+});
+
+router.patch("/calendars/:calendarId", async (req, res) => {
+  const params = parseOrReject(res, GetCalendarParams, req.params);
+  if (!params) return;
+  const body = parseOrReject(res, UpdateCalendarBody, req.body);
+  if (!body) return;
+  const ownerId = req.user!.id;
+
+  const outcome = await db.transaction(async (tx) => {
+    // Lock the row so a concurrent publish can't interleave with this edit.
+    const [calendar] = await tx
+      .select()
+      .from(calendarsTable)
+      .where(ownedCalendar(params.calendarId, ownerId))
+      .for("update");
+    if (!calendar) return "not_found" as const;
+    if (calendar.status !== "draft") return "published" as const;
+
+    const { days, ...fields } = body;
+    await tx
+      .update(calendarsTable)
+      .set({
+        ...fields,
+        ...(fields.artMode !== undefined && calendar.type !== "art"
+          ? { artMode: null }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(calendarsTable.id, calendar.id));
+
+    for (const day of days ?? []) {
+      await tx
+        .update(calendarDaysTable)
+        .set({
+          ...(day.title !== undefined ? { title: day.title } : {}),
+          ...(day.body !== undefined ? { body: day.body } : {}),
+          ...(day.content !== undefined ? { content: day.content } : {}),
+        })
+        .where(
+          and(
+            eq(calendarDaysTable.calendarId, calendar.id),
+            eq(calendarDaysTable.dayNumber, day.dayNumber),
+          ),
+        );
+    }
+    return loadDetail(tx, calendar.id, ownerId);
+  });
+
+  if (outcome === "not_found" || outcome === null) {
+    sendError(res, 404, "not_found", "Calendar not found.");
+  } else if (outcome === "published") {
+    sendError(
+      res,
+      409,
+      "calendar_published",
+      "Published calendars can't be changed. Create a new calendar instead.",
+    );
+  } else {
+    res.json(UpdateCalendarResponse.parse(outcome));
+  }
+});
+
+router.post("/calendars/:calendarId/publish", async (req, res) => {
+  const params = parseOrReject(res, GetCalendarParams, req.params);
+  if (!params) return;
+  const body = parseOrReject(res, PublishCalendarBody, req.body);
+  if (!body) return;
+  if (!isValidTimeZone(body.timeZone)) {
+    sendError(
+      res,
+      400,
+      "validation_error",
+      "timeZone: not a valid IANA time zone",
+    );
+    return;
+  }
+  const parsedStart = new Date(`${body.startDate}T00:00:00Z`);
+  if (
+    Number.isNaN(parsedStart.getTime()) ||
+    parsedStart.toISOString().slice(0, 10) !== body.startDate
+  ) {
+    sendError(
+      res,
+      400,
+      "validation_error",
+      "startDate: not a real calendar date",
+    );
+    return;
+  }
+  const ownerId = req.user!.id;
+
+  const outcome = await db.transaction(async (tx) => {
+    const [calendar] = await tx
+      .select()
+      .from(calendarsTable)
+      .where(ownedCalendar(params.calendarId, ownerId))
+      .for("update");
+    if (!calendar) return "not_found" as const;
+    if (calendar.status !== "draft") return "published" as const;
+
+    const days = await tx
+      .select()
+      .from(calendarDaysTable)
+      .where(eq(calendarDaysTable.calendarId, calendar.id));
+    const empty = Array.from(
+      { length: DAYS_PER_CALENDAR },
+      (_, i) => i + 1,
+    ).filter((n) => {
+      const d = days.find((x) => x.dayNumber === n);
+      return !d || !dayHasContent(d);
+    });
+    if (empty.length) return { empty } as const;
+
+    await tx
+      .update(calendarsTable)
+      .set({
+        status: "published",
+        startDate: body.startDate,
+        timeZone: body.timeZone,
+        shareToken: newShareToken(),
+        publishedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(calendarsTable.id, calendar.id));
+    return loadDetail(tx, calendar.id, ownerId);
+  });
+
+  if (outcome === "not_found" || outcome === null) {
+    sendError(res, 404, "not_found", "Calendar not found.");
+  } else if (outcome === "published") {
+    sendError(
+      res,
+      409,
+      "calendar_published",
+      "This calendar is already published.",
+    );
+  } else if ("empty" in outcome) {
+    sendError(
+      res,
+      400,
+      "incomplete_days",
+      `Every day needs content before publishing. Empty days: ${outcome.empty.join(", ")}.`,
+    );
+  } else {
+    res.json(PublishCalendarResponse.parse(outcome));
+  }
+});
+
+router.delete("/calendars/:calendarId", async (req, res) => {
+  const params = parseOrReject(res, GetCalendarParams, req.params);
+  if (!params) return;
+  // Soft delete and revoke the link in one statement. Day content is purged
+  // later by a cleanup job (see docs/implementation-plan.md §4.5).
+  const deleted = await db
+    .update(calendarsTable)
+    .set({ deletedAt: new Date(), shareToken: null, updatedAt: new Date() })
+    .where(ownedCalendar(params.calendarId, req.user!.id))
+    .returning({ id: calendarsTable.id });
+  if (!deleted.length) {
+    sendError(res, 404, "not_found", "Calendar not found.");
+    return;
+  }
+  res.status(204).end();
+});
+
+export default router;
