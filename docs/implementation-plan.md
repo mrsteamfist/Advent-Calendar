@@ -1,0 +1,305 @@
+# Advent Calendar Implementation Plan
+
+This plan turns the prototype into a working app. It builds on
+[advent-calendar-product-design.md](./advent-calendar-product-design.md). That
+doc stays the source of truth for product decisions. This doc does not settle
+any item listed there under "Open product decisions". Where the build needs a
+choice before the product decision is made, this doc marks a **default** and
+makes it easy to change later.
+
+Status labels used below:
+
+- **Confirmed**: from the design doc's confirmed requirements.
+- **Proposed**: an implementation choice that can be changed without
+  changing the product.
+- **Default (open)**: a placeholder for an open product decision.
+
+## 1. Where the repo stands today
+
+| Area | State |
+| --- | --- |
+| `artifacts/advent-calendar-prototype` | Vite + React UI ("Day by Day"). Everything is hard-coded in `src/App.tsx`: the tutorial calendar, the shared calendars, the days and the draft. No API calls, no persistence. |
+| `artifacts/mockup-sandbox` | Design canvas mockups (SignIn, Dashboard, Generator, CalendarGuide). Reference only, not shipped. |
+| `artifacts/api-server` | Express 5 server with only `GET /api/healthz`. Reads `PORT` from env (artifact `localPort` 8080). |
+| `lib/db` | Drizzle + `pg` wired to `DATABASE_URL`, **schema is empty**. |
+| `lib/api-spec` | `openapi.yaml` with only the health check; Orval generates `lib/api-zod` and `lib/api-client-react`. |
+| `scripts/post-merge.sh` | Runs `pnpm install` and `pnpm --filter db push` after every merge. **This fails if no database is provisioned**, because `drizzle.config.ts` throws without `DATABASE_URL`. |
+| Auth | None. The prototype's sign-in is a demo. |
+| AI | None. Generation is simulated with local sample text. |
+| Image storage | None. |
+
+## 2. Replit setup (do this first)
+
+These steps are for whoever works in the Replit workspace, whether a person
+or Replit Agent. They are written as outcomes to reach, because Replit's UI
+changes often. The relevant Replit docs are linked at the end of this section.
+
+### 2.1 Provision PostgreSQL
+
+1. Open the **Database** tool in the workspace and create a PostgreSQL
+   database. Replit gives every app a **development** database (used in the
+   workspace, Shell and Agent) and a separate **production** database (used
+   by the published app).
+2. Confirm `DATABASE_URL` is available in the Shell:
+   `node -e "console.log(!!process.env.DATABASE_URL)"` should print `true`. On
+   current Replit infrastructure, the development URL is injected
+   automatically and may not be listed under Secrets. **Do not** add a manual
+   `DATABASE_URL` secret: a conflicting secret overrides the managed one and
+   can break the Database tool.
+3. Check that the connection string in the Database tool's Settings is a
+   current (Helium) database and is not shared with another Repl. A Repl
+   forked from another may still point at the original's database.
+
+### 2.2 Create the schema
+
+1. Add the tables from section 4 under `lib/db/src/schema/`, one file per
+   table, and export each from `lib/db/src/schema/index.ts`.
+2. Run `pnpm --filter @workspace/db run push` to apply them to the
+   **development** database.
+3. Never run `push-force` casually. It accepts destructive changes such as
+   dropped columns without prompting. If push asks to drop or rename data,
+   stop and check the change.
+4. After the DB is provisioned, `scripts/post-merge.sh` keeps the dev schema
+   in sync on each merge.
+
+### 2.3 Production database
+
+1. When the app is first published, open **Publishing → settings** and
+   confirm that the production `DATABASE_URL` points to the production
+   database, not the development one.
+2. Before each publish, check that schema changes reach production. Review
+   what Replit's publish step proposes to apply, and do not accept
+   destructive changes to tables holding live user data without a backup or
+   migration plan.
+3. Proposed: once real users exist, switch from `drizzle-kit push` to
+   generated migrations (`drizzle-kit generate` + checked-in SQL) so
+   production changes are reviewable.
+
+### 2.4 Other secrets to add (in Replit Secrets)
+
+| Secret | Purpose | When needed |
+| --- | --- | --- |
+| `SESSION_SECRET` | Signs session cookies | Phase 1 (auth) |
+| AI provider key, e.g. `ANTHROPIC_API_KEY` | Text generation | Phase 2 |
+| Image provider key | Theme thumbnails and day images | Phase 2 |
+| Billing keys (provider undecided) | Paid plans | Phase 4 |
+
+Auth via **Replit Auth** (proposed, see 3.1) needs no extra secret beyond what
+Replit provides.
+
+### 2.5 Object storage for images
+
+Images (art, build references, recipe photos, theme thumbnails) should not be
+stored in Postgres. Proposed: use **Replit Object Storage** (App Storage) and
+store only the object key in the DB. Create a bucket from the workspace's
+Object Storage tool.
+
+### 2.6 Fix while you are there
+
+- `replit.md` says the API runs on port 5000. The API artifact uses
+  `localPort = 8080` and production sets `PORT=8080`. Update `replit.md`
+  (already updated alongside this plan) and keep the two in sync.
+- The prototype artifact (`artifacts/advent-calendar-prototype`) is served
+  statically and needs the API at `/api`. That works because both artifacts
+  share the same domain through path routing, so keep frontend calls relative
+  (`/api/...`).
+
+Replit docs:
+[Development and production databases](https://docs.replit.com/cloud-services/storage-and-databases/production-databases),
+[Database help](https://docs.replit.com/help/database),
+[Connection details](https://docs.replit.com/features/data-and-storage/connection-details),
+[Secrets](https://docs.replit.com/replit-workspace/workspace-features/secrets).
+
+## 3. Architecture choices
+
+### 3.1 Auth (Proposed)
+
+- Use Replit Auth (OpenID Connect) with server-side sessions stored in
+  Postgres (`sessions` table). It is the lowest-setup option on Replit.
+- Viewing a published calendar by share link must work **without** signing
+  in (Confirmed).
+- Multiple accounts per person are allowed and must not be blocked
+  (Confirmed). Don't add device fingerprinting or similar.
+
+### 3.2 Two permission paths (Confirmed in design notes)
+
+- **Owner path** (`/api/calendars/...`): requires a session; the user must own
+  the calendar. Grants create, edit draft, publish, start and delete.
+- **Share path** (`/api/shared/:shareToken`): no session needed. Read-only,
+  published calendars only.
+
+### 3.3 Server-side rule enforcement
+
+All of these must be enforced in the API, not only in the UI:
+
+1. **Published calendars are immutable.** Reject any edit or regeneration once
+   `status = 'published'`.
+2. **Free plan: one owned calendar at a time.**
+3. **Free plan: one generation per 25 days**, counted from calendar creation
+   (Confirmed). See 4.4 for why this is tracked in its own table.
+4. **Day availability.** The share endpoint must return content **only for
+   days that are unlocked**. Locked days return day number and state but no
+   title, body or image. The share link is public, so anything sent to the
+   browser can be read.
+5. **Content rules.** Run the goal prompt and generated content through a
+   moderation check before saving (no NSFW or dangerous content, Confirmed).
+   The full category list is open.
+
+### 3.4 Day unlocking and time zones
+
+- Day N unlocks on `start_date + (N - 1) days` (Confirmed: one shared
+  schedule for all viewers).
+- **New open question:** which time zone defines midnight? **Default (open):**
+  store the creator's IANA time zone on the calendar and unlock at local
+  midnight in that zone, so all viewers see the same schedule. Add this to the
+  design doc's open decisions.
+
+### 3.5 AI generation (Proposed)
+
+- Generation runs on the server only; keys never reach the browser.
+- Generate the 24 day entries and the visual theme as **separate jobs**
+  (Confirmed: separate outputs).
+- Generation is slow (24 entries plus images), so run it as a background job:
+  `POST` creates a `generation_jobs` row and returns its id, and the client
+  polls `GET /api/generation-jobs/:id`. A simple DB-backed queue is enough at
+  first.
+- Use structured output (JSON matching the entry schema per calendar type)
+  and validate it with Zod before saving.
+- Text model: a current Claude model (e.g. `claude-sonnet-5-5`). Image model:
+  undecided.
+
+## 4. Proposed database schema
+
+Drizzle tables in `lib/db/src/schema/`. Field names follow the prototype's
+types in `artifacts/advent-calendar-prototype/src/App.tsx` (`Calendar`,
+`CalendarDay`, `CalendarDraft`).
+
+### 4.1 `users`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | text PK | From the auth provider |
+| `email` | text, nullable | |
+| `display_name` | text | |
+| `plan` | enum `free` \| `paid` | Default `free` |
+| `created_at` | timestamptz | |
+
+### 4.2 `calendars`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | uuid PK | |
+| `owner_id` | FK → users | |
+| `status` | enum `draft` \| `published` | Published is locked |
+| `title` | text | |
+| `goal` | text | Goal prompt |
+| `type` | enum `art` \| `build` \| `prompt` \| `recipe` \| `quiz` \| `challenge` \| `mini_lesson` | |
+| `type_detail` | text, nullable | E.g. programming language |
+| `art_mode` | enum `coloring` \| `image`, nullable | Art only |
+| `daily_minutes` | int, nullable | Optional (open whether required) |
+| `progressive_difficulty` | boolean | |
+| `theme` | jsonb | Chosen theme (name, colors, thumbnail key) |
+| `start_date` | date, nullable | Day 1; set by creator |
+| `time_zone` | text | IANA zone (see 3.4) |
+| `share_token` | text unique, nullable | Random, ≥128-bit, URL-safe; set on publish. Never use the `id` as the share link |
+| `published_at` | timestamptz, nullable | |
+| `deleted_at` | timestamptz, nullable | See 4.5 |
+| `created_at`, `updated_at` | timestamptz | |
+
+### 4.3 `calendar_days`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `calendar_id` | FK → calendars | |
+| `day_number` | int 1–24 | PK with `calendar_id` |
+| `title` | text, nullable | Optional for art |
+| `body` | text, nullable | Main text |
+| `image_key` | text, nullable | Object storage key |
+| `content` | jsonb | Type-specific fields, validated by a Zod schema per type: recipe `{ingredients, steps}`, quiz `{question, answer, explanation}`, challenge `{steps, completionCue}`, mini-lesson `{example, sourceUrl?}` |
+
+### 4.4 `generation_events`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | uuid PK | |
+| `user_id` | FK → users | |
+| `calendar_id` | uuid, nullable, **no FK cascade** | |
+| `created_at` | timestamptz | Start of the 25-day window |
+
+Keep this separate from `calendars` so that deleting a calendar does not
+erase the free-plan timer. Whether deleting does reset the timer is an open
+decision. **Default (open):** it does not reset, so the 25-day check reads
+this table, not `calendars`.
+
+### 4.5 Deletion
+
+- Deleting a calendar must invalidate its link immediately (Confirmed). Set
+  `deleted_at` and clear `share_token` in the same transaction. Share lookups
+  filter `deleted_at IS NULL`.
+- Hard-delete day content and images later with a cleanup job (Proposed).
+
+### 4.6 Later tables (blocked on open decisions)
+
+- `saved_calendars (user_id, calendar_id, saved_at)`: the "Shared with me"
+  collection. It is open how a visitor adds a link. **Default (open):** a "Save
+  to my calendars" button for signed-in viewers.
+- `day_progress (user_id, calendar_id, day_number, opened_at)`: viewer
+  progress. It is open whether anonymous viewers keep progress. **Default
+  (open):** anonymous progress in `localStorage`, signed-in progress in the
+  DB.
+- `subscriptions`: blocked on the billing provider and plans.
+- `generation_jobs (id, calendar_id, kind, status, error, created_at)`: see
+  3.5.
+
+## 5. API surface (first pass)
+
+Define each route in `lib/api-spec/openapi.yaml`, then run
+`pnpm --filter @workspace/api-spec run codegen` to regenerate `lib/api-zod`
+(server validation) and `lib/api-client-react` (frontend hooks). Don't edit
+generated files by hand.
+
+| Method & path | Auth | Purpose |
+| --- | --- | --- |
+| `GET /api/me` | session | Current user and plan, and next eligible generation date |
+| `GET /api/calendars` | session | Owned and saved calendars |
+| `POST /api/calendars` | session | Create draft (checks plan limits and 25-day rule) |
+| `GET /api/calendars/:id` | owner | Full draft or published calendar |
+| `PATCH /api/calendars/:id` | owner | Edit draft fields and days (draft only) |
+| `POST /api/calendars/:id/generate` | owner | Start content generation job (draft only) |
+| `POST /api/calendars/:id/theme-options` | owner | Generate theme thumbnails (draft only) |
+| `POST /api/calendars/:id/publish` | owner | Set start date and time zone, freeze, issue `share_token` |
+| `DELETE /api/calendars/:id` | owner | Delete and revoke link |
+| `GET /api/generation-jobs/:id` | owner | Poll job status |
+| `GET /api/shared/:shareToken` | public | Published calendar; content for unlocked days only |
+| `POST /api/shared/:shareToken/save` | session | Add to "Shared with me" (later) |
+
+## 6. Build phases
+
+1. **Foundation:** Replit DB setup (section 2), schema for `users`,
+   `calendars`, `calendar_days`, `generation_events`, and auth. Replace the
+   prototype's demo login and hard-coded collection with `GET /api/me` and
+   `GET /api/calendars`.
+2. **Manual drafts and sharing:** create, edit, publish and delete with
+   hand-written day content, the share page, and server-side day locking. This
+   proves the full lifecycle before AI is involved.
+3. **AI generation:** the content job, theme thumbnails, moderation, image
+   storage, the Day 1 preview, and the example generation.
+4. **Plans and billing:** enforce the free limits in the UI with upgrade
+   prompts, and add the billing provider once chosen.
+5. **Viewer features:** saved calendars and progress tracking, once those
+   open decisions are made.
+
+## 7. Testing (Proposed)
+
+- Unit tests for the rules in 3.3: immutability, plan limits, the 25-day
+  window, and day unlocking across time zones and DST changes.
+- API tests for the share endpoint that confirm locked days never leak
+  content and deleted calendars return 404.
+- Add `vitest` to the API server; none exists yet.
+
+## 8. Local development note
+
+`pnpm-workspace.yaml` strips native binaries for every platform except
+Linux x64, because Replit runs on Linux. Installs and builds are expected to
+run **in Replit**. They will likely fail on macOS unless those `overrides`
+are relaxed locally (don't commit that change).

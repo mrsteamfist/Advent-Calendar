@@ -176,6 +176,8 @@ separate calendar types.
 - Does deleting a calendar erase its associated viewer progress?
 - What paid plans, calendar limits, and billing provider should be used?
 - Should mini-lessons include verified source links?
+- Which time zone defines when a day unlocks: the creator's, or each
+  viewer's? (Raised during implementation planning.)
 
 ## Implementation notes
 
@@ -187,3 +189,10 @@ separate calendar types.
   calendar limit; multiple accounts are intentionally allowed.
 - Keep unresolved decisions in this document updated as the product flow is
   refined.
+- Enforce product rules on the server, not only in the UI. These include
+  publish immutability, plan limits, the 25-day interval and day
+  availability. The share endpoint must not send content for locked days.
+- Record the 25-day generation timer separately from the calendar, so that
+  deleting a calendar does not silently reset it.
+- See [implementation-plan.md](./implementation-plan.md) for the Replit
+  database setup, proposed schema, API surface and build phases.

@@ -1,15 +1,18 @@
-# [Project name]
+# Day by Day — AI Advent Calendars
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+Users create a 24-day learning calendar with AI-generated daily activities and theme, publish it, and share a link that anyone can open.
+
+**Start here:** `docs/implementation-plan.md` (setup steps, schema, API, build phases). Product rules live in `docs/advent-calendar-product-design.md`; do not decide its "Open product decisions" without the owner.
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
+- `pnpm --filter @workspace/api-server run dev` — run the API server (port 8080, from the artifact's `localPort`)
 - `pnpm run typecheck` — full typecheck across all packages
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+- `pnpm --filter @workspace/db run push` — push DB schema changes to the **development** database
+- Required env: `DATABASE_URL` — Postgres connection string, provided by Replit's Database tool (do not add it as a manual secret)
+- Later env: `SESSION_SECRET`, AI provider key(s), billing keys — see implementation plan §2.4
 
 ## Stack
 
@@ -22,23 +25,36 @@ _Replace the heading above with the project's name, and this line with one sente
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+- `artifacts/advent-calendar-prototype` — the web app (currently hard-coded demo data in `src/App.tsx`)
+- `artifacts/api-server` — Express API, routes in `src/routes/`
+- `artifacts/mockup-sandbox` — design mockups, reference only
+- `lib/db/src/schema/` — DB schema source of truth (one file per table)
+- `lib/api-spec/openapi.yaml` — API contract source of truth; `lib/api-zod` and `lib/api-client-react` are generated from it
+- `docs/` — product design and implementation plan
 
 ## Architecture decisions
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
+- Published calendars are immutable snapshots; all editing happens in `draft` status.
+- Two permission paths: owner routes need a session; `/api/shared/:shareToken` is public and read-only.
+- Rules (plan limits, 25-day interval, day locking) are enforced server-side; locked days' content is never sent to the client.
+- The 25-day generation timer is stored in `generation_events`, separate from `calendars`.
+- Images go to Object Storage; the DB stores only keys.
 
 ## Product
 
-_Describe the high-level user-facing capabilities of this app once they exist._
+_Prototype only so far: demo login, calendar collection, tutorial calendar, local creator flow. See the design doc for the target product._
 
 ## User preferences
 
-_Populate as you build — explicit user instructions worth remembering across sessions._
+_Populate as you build._
 
 ## Gotchas
 
-_Populate as you build — sharp edges, "always run X before Y" rules._
+- Provision PostgreSQL before merging: `scripts/post-merge.sh` runs `db push`, and `lib/db/drizzle.config.ts` throws without `DATABASE_URL`.
+- Never run `push-force` against data you care about; it applies destructive changes without asking.
+- Check production schema changes before each publish; dev and prod are separate databases.
+- Frontend calls the API with relative `/api/...` paths (path routing on one domain).
+- Native binaries for non-Linux platforms are stripped in `pnpm-workspace.yaml`; build in Replit, not on macOS.
 
 ## Pointers
 
