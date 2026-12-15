@@ -19,6 +19,11 @@ export type ErrorCode =
   | "free_calendar_limit"
   | "paid_calendar_limit"
   | "generation_interval"
+  | "nsfw_blocked"
+  | "inappropriate_language"
+  | "content_blocked"
+  | "moderation_unavailable"
+  | "generation_failed"
   | "auth_unavailable"
   | "internal_error";
 

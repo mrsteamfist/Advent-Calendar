@@ -28,13 +28,16 @@ import type {
   BadRequestResponse,
   CalendarDetail,
   CalendarSummary,
+  ContentBlockedResponse,
   CreateCalendarRequest,
   CurrentUser,
   ErrorResponse,
+  GenerateCalendarDayRequest,
   HealthStatus,
   NotFoundResponse,
   PublishCalendarRequest,
   PublishedResponse,
+  ServiceUnavailableResponse,
   SharedCalendar,
   UnauthorizedResponse,
   UpdateCalendarRequest
@@ -432,7 +435,7 @@ export const createCalendar = async (createCalendarRequest: CreateCalendarReques
 
 export const getCreateCalendarMutationKey = () => ['createCalendar'] as const;
 
-export const getCreateCalendarMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>,
+export const getCreateCalendarMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | ContentBlockedResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCalendar>>, TError,CreateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createCalendar>>, TError,CreateCalendarMutationVariables, TContext> => {
 
@@ -461,14 +464,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateCalendarMutationResult = NonNullable<Awaited<ReturnType<typeof createCalendar>>>
     export type CreateCalendarMutationBody = BodyType<CreateCalendarRequest>
-    export type CreateCalendarMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>
+    export type CreateCalendarMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | ContentBlockedResponse>
     export type CreateCalendarMutationVariables = {data: BodyType<CreateCalendarRequest>}
 
     /**
  * Enforces plan limits. Free accounts may own one calendar at a time and create one every 25 days, counted from creation.
  * @summary Create a draft calendar
  */
-export const useCreateCalendar = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse>,
+export const useCreateCalendar = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | ContentBlockedResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCalendar>>, TError,CreateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createCalendar>>,
@@ -609,7 +612,7 @@ export const updateCalendar = async (calendarId: string,
 
 export const getUpdateCalendarMutationKey = () => ['updateCalendar'] as const;
 
-export const getUpdateCalendarMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | PublishedResponse>,
+export const getUpdateCalendarMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | PublishedResponse | ContentBlockedResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCalendar>>, TError,UpdateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof updateCalendar>>, TError,UpdateCalendarMutationVariables, TContext> => {
 
@@ -638,11 +641,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UpdateCalendarMutationResult = NonNullable<Awaited<ReturnType<typeof updateCalendar>>>
     export type UpdateCalendarMutationBody = BodyType<UpdateCalendarRequest>
-    export type UpdateCalendarMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | PublishedResponse>
+    export type UpdateCalendarMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | PublishedResponse | ContentBlockedResponse>
     export type UpdateCalendarMutationVariables = {calendarId: string;data: BodyType<UpdateCalendarRequest>}
 
     /** @summary Edit a draft calendar */
-export const useUpdateCalendar = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | PublishedResponse>,
+export const useUpdateCalendar = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | PublishedResponse | ContentBlockedResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCalendar>>, TError,UpdateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof updateCalendar>>,
@@ -723,6 +726,81 @@ export const useDeleteCalendar = <TError = ErrorType<UnauthorizedResponse | NotF
         TContext
       > => {
       return useMutation(getDeleteCalendarMutationOptions(options), queryClient);
+    }
+
+export const getGenerateCalendarDayUrl = (calendarId: string,
+    dayNumber: number,) => {
+
+
+
+
+  return `/api/calendars/${calendarId}/days/${dayNumber}/generate`
+}
+
+/**
+ * @summary Generate content for one draft day with AI and safety moderation
+ */
+export const generateCalendarDay = async (calendarId: string,
+    dayNumber: number,
+    generateCalendarDayRequest?: GenerateCalendarDayRequest, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
+
+  return customFetch<CalendarDetail>(getGenerateCalendarDayUrl(calendarId,dayNumber),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(generateCalendarDayRequest)
+  }
+);}
+
+
+
+
+
+export const getGenerateCalendarDayMutationKey = () => ['generateCalendarDay'] as const;
+
+export const getGenerateCalendarDayMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | PublishedResponse | ContentBlockedResponse | ServiceUnavailableResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCalendarDay>>, TError,GenerateCalendarDayMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof generateCalendarDay>>, TError,GenerateCalendarDayMutationVariables, TContext> => {
+
+const mutationKey = getGenerateCalendarDayMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof generateCalendarDay>>, GenerateCalendarDayMutationVariables> = (props) => {
+          const {calendarId,dayNumber,data} = props ?? {};
+
+          return  generateCalendarDay(calendarId,dayNumber,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GenerateCalendarDayMutationResult = NonNullable<Awaited<ReturnType<typeof generateCalendarDay>>>
+    export type GenerateCalendarDayMutationBody = BodyType<GenerateCalendarDayRequest> | undefined
+    export type GenerateCalendarDayMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | PublishedResponse | ContentBlockedResponse | ServiceUnavailableResponse>
+    export type GenerateCalendarDayMutationVariables = {calendarId: string;dayNumber: number;data?: BodyType<GenerateCalendarDayRequest>}
+
+    /** @summary Generate content for one draft day with AI and safety moderation */
+export const useGenerateCalendarDay = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | PublishedResponse | ContentBlockedResponse | ServiceUnavailableResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCalendarDay>>, TError,GenerateCalendarDayMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof generateCalendarDay>>,
+        TError,
+        GenerateCalendarDayMutationVariables,
+        TContext
+      > => {
+      return useMutation(getGenerateCalendarDayMutationOptions(options), queryClient);
     }
 
 export const getPublishCalendarUrl = (calendarId: string,) => {

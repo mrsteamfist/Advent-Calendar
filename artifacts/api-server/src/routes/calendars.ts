@@ -2,11 +2,14 @@
  * Owner-only calendar management. Every query is scoped to the signed-in
  * owner and excludes soft-deleted rows; another user's calendar is a 404.
  */
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Response } from "express";
 import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import {
   CreateCalendarBody,
   CreateCalendarResponse,
+  GenerateCalendarDayBody,
+  GenerateCalendarDayParams,
+  GenerateCalendarDayResponse,
   GetCalendarParams,
   GetCalendarResponse,
   ListCalendarsResponse,
@@ -22,7 +25,14 @@ import {
   generationEventsTable,
 } from "@workspace/db";
 import { requireAuth } from "../lib/auth";
+import {
+  flattenGeneratedDayForModeration,
+  generateCalendarDayContent,
+  GenerationError,
+} from "../lib/generator";
 import { parseOrReject, sendError } from "../lib/http";
+import { logger } from "../lib/logger";
+import { moderateText, ModerationUnavailableError } from "../lib/moderation.ts";
 import {
   checkCreateEligibility,
   DAYS_PER_CALENDAR,
@@ -57,6 +67,28 @@ async function loadDetail(tx: Tx | typeof db, id: string, ownerId: string) {
   return toDetail(calendar, days, new Date());
 }
 
+async function enforceModeration(
+  res: Response,
+  parts: Array<string | null | undefined>,
+): Promise<boolean> {
+  try {
+    const verdict = await moderateText(parts);
+    if (!verdict.allowed) {
+      sendError(res, 422, verdict.code, verdict.message);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    logger.error({ err: error }, "content moderation failed");
+    const message =
+      error instanceof ModerationUnavailableError
+        ? error.message
+        : "Content safety check is temporarily unavailable. Please try again in a moment.";
+    sendError(res, 503, "moderation_unavailable", message);
+    return false;
+  }
+}
+
 router.get("/calendars", async (req, res) => {
   const rows = await db
     .select()
@@ -76,6 +108,14 @@ router.post("/calendars", async (req, res) => {
   const body = parseOrReject(res, CreateCalendarBody, req.body);
   if (!body) return;
   const user = req.user!;
+
+  const allowed = await enforceModeration(res, [
+    body.title,
+    body.goal,
+    body.typeDetail,
+    body.theme.name,
+  ]);
+  if (!allowed) return;
 
   const result = await db.transaction(async (tx) => {
     // Serialize creates per user so two requests can't both pass the limits.
@@ -169,6 +209,16 @@ router.patch("/calendars/:calendarId", async (req, res) => {
   if (!body) return;
   const ownerId = req.user!.id;
 
+  const textParts: Array<string | null | undefined> = [
+    body.title,
+    body.goal,
+    body.typeDetail,
+    body.theme?.name,
+    ...(body.days ?? []).flatMap((day) => [day.title, day.body]),
+  ];
+  const allowed = await enforceModeration(res, textParts);
+  if (!allowed) return;
+
   const outcome = await db.transaction(async (tx) => {
     // Lock the row so a concurrent publish can't interleave with this edit.
     const [calendar] = await tx
@@ -222,6 +272,114 @@ router.patch("/calendars/:calendarId", async (req, res) => {
     res.json(UpdateCalendarResponse.parse(outcome));
   }
 });
+
+router.post(
+  "/calendars/:calendarId/days/:dayNumber/generate",
+  async (req, res) => {
+    const params = parseOrReject(res, GenerateCalendarDayParams, req.params);
+    if (!params) return;
+    const body = parseOrReject(res, GenerateCalendarDayBody, req.body ?? {});
+    if (!body) return;
+    const ownerId = req.user!.id;
+
+    const [calendar] = await db
+      .select()
+      .from(calendarsTable)
+      .where(ownedCalendar(params.calendarId, ownerId));
+    if (!calendar) {
+      sendError(res, 404, "not_found", "Calendar not found.");
+      return;
+    }
+    if (calendar.status !== "draft") {
+      sendError(
+        res,
+        409,
+        "calendar_published",
+        "Published calendars can't be changed. Create a new calendar instead.",
+      );
+      return;
+    }
+
+    const inputAllowed = await enforceModeration(res, [
+      calendar.title,
+      calendar.goal,
+      calendar.typeDetail,
+      body.instructions,
+    ]);
+    if (!inputAllowed) return;
+
+    const existingDays = await db
+      .select()
+      .from(calendarDaysTable)
+      .where(eq(calendarDaysTable.calendarId, calendar.id));
+
+    let generated;
+    try {
+      generated = await generateCalendarDayContent({
+        calendar,
+        dayNumber: params.dayNumber,
+        existingDays,
+        instructions: body.instructions,
+      });
+    } catch (error) {
+      logger.error({ err: error }, "day generation failed");
+      const message =
+        error instanceof GenerationError
+          ? error.message
+          : "Day generation failed. Please try again in a moment.";
+      sendError(res, 503, "generation_failed", message);
+      return;
+    }
+
+    const outputAllowed = await enforceModeration(
+      res,
+      flattenGeneratedDayForModeration(generated),
+    );
+    if (!outputAllowed) return;
+
+    const outcome = await db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select()
+        .from(calendarsTable)
+        .where(ownedCalendar(calendar.id, ownerId))
+        .for("update");
+      if (!locked) return "not_found" as const;
+      if (locked.status !== "draft") return "published" as const;
+
+      await tx
+        .update(calendarDaysTable)
+        .set({
+          title: generated.title,
+          body: generated.body,
+          content: generated.content,
+        })
+        .where(
+          and(
+            eq(calendarDaysTable.calendarId, locked.id),
+            eq(calendarDaysTable.dayNumber, params.dayNumber),
+          ),
+        );
+      await tx
+        .update(calendarsTable)
+        .set({ updatedAt: new Date() })
+        .where(eq(calendarsTable.id, locked.id));
+      return loadDetail(tx, locked.id, ownerId);
+    });
+
+    if (outcome === "not_found" || outcome === null) {
+      sendError(res, 404, "not_found", "Calendar not found.");
+    } else if (outcome === "published") {
+      sendError(
+        res,
+        409,
+        "calendar_published",
+        "Published calendars can't be changed. Create a new calendar instead.",
+      );
+    } else {
+      res.json(GenerateCalendarDayResponse.parse(outcome));
+    }
+  },
+);
 
 router.post("/calendars/:calendarId/publish", async (req, res) => {
   const params = parseOrReject(res, GetCalendarParams, req.params);

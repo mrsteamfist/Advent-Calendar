@@ -285,6 +285,67 @@ export const DeleteCalendarResponse = zod.void()
 
 
 /**
+ * @summary Generate content for one draft day with AI and safety moderation
+ */
+export const generateCalendarDayPathDayNumberMin = 1;
+export const generateCalendarDayPathDayNumberMax = 24;
+
+
+
+export const GenerateCalendarDayParams = zod.object({
+  "calendarId": zod.uuid(),
+  "dayNumber": zod.coerce.number().int().min(generateCalendarDayPathDayNumberMin).max(generateCalendarDayPathDayNumberMax)
+})
+
+export const generateCalendarDayBodyInstructionsMax = 500;
+
+
+
+export const GenerateCalendarDayBody = zod.object({
+  "instructions": zod.string().max(generateCalendarDayBodyInstructionsMax).optional().describe('Optional extra guidance for generating this specific day.')
+})
+
+export const generateCalendarDayResponseOneThemeNameMin = 1;
+export const generateCalendarDayResponseOneThemeNameMax = 80;
+
+export const generateCalendarDayResponseTwoDaysItemDayNumberMin = 1;
+export const generateCalendarDayResponseTwoDaysItemDayNumberMax = 24;
+
+
+
+export const GenerateCalendarDayResponse = zod.object({
+  "id": zod.uuid(),
+  "title": zod.string(),
+  "goal": zod.string(),
+  "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
+  "status": zod.enum(['draft', 'published']),
+  "theme": zod.object({
+  "name": zod.string().min(generateCalendarDayResponseOneThemeNameMin).max(generateCalendarDayResponseOneThemeNameMax),
+  "colors": zod.record(zod.string(), zod.string()).optional(),
+  "thumbnailKey": zod.string().optional()
+}),
+  "startDate": zod.string().nullable().describe('YYYY-MM-DD'),
+  "timeZone": zod.string(),
+  "shareToken": zod.string().nullable(),
+  "unlockedDays": zod.int(),
+  "createdAt": zod.coerce.date()
+}).and(zod.object({
+  "typeDetail": zod.string().nullable(),
+  "artMode": zod.union([zod.enum(['coloring', 'image']),zod.null()]),
+  "dailyMinutes": zod.int().nullable(),
+  "progressiveDifficulty": zod.boolean(),
+  "publishedAt": zod.coerce.date().nullable(),
+  "days": zod.array(zod.object({
+  "dayNumber": zod.int().min(generateCalendarDayResponseTwoDaysItemDayNumberMin).max(generateCalendarDayResponseTwoDaysItemDayNumberMax),
+  "title": zod.string().nullable(),
+  "body": zod.string().nullable(),
+  "imageKey": zod.string().nullable(),
+  "content": zod.record(zod.string(), zod.unknown())
+}))
+}))
+
+
+/**
  * @summary Set Day 1, freeze the content and issue a share link
  */
 export const PublishCalendarParams = zod.object({

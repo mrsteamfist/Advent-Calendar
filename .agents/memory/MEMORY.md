@@ -1,0 +1,1 @@
+- [Jev SDK zstd compression quirk](jev-zstd-compression.md) — pass `compression: false` to `TypeSafeClient` or Replit's OpenRouter proxy returns HTTP 415 on payloads >= 1 KB.

@@ -228,6 +228,14 @@ export interface PublishCalendarRequest {
   timeZone: string;
 }
 
+export interface GenerateCalendarDayRequest {
+  /**
+     * Optional extra guidance for generating this specific day.
+     * @maxLength 500
+     */
+  instructions?: string;
+}
+
 export type SharedDayState = typeof SharedDayState[keyof typeof SharedDayState];
 
 
@@ -284,4 +292,14 @@ export type NotFoundResponse = ErrorResponse;
  * The calendar is published and cannot be changed
  */
 export type PublishedResponse = ErrorResponse;
+
+/**
+ * Request or generated content violates content safety rules (NSFW, inappropriate language, or dangerous content)
+ */
+export type ContentBlockedResponse = ErrorResponse;
+
+/**
+ * Moderation or AI generation service is temporarily unavailable
+ */
+export type ServiceUnavailableResponse = ErrorResponse;
 

@@ -10,10 +10,12 @@ import {
   Gift, LockKeyhole, Sparkles, Users, WandSparkles, Leaf, ShieldCheck,
 } from 'lucide-react';
 import {
+  getGetCalendarQueryKey,
   getGetMeQueryKey,
   getListCalendarsQueryKey,
   useCreateCalendar,
   useDeleteCalendar,
+  useGenerateCalendarDay,
   useGetCalendar,
   useGetMe,
   useGetSharedCalendar,
@@ -295,6 +297,66 @@ function TutorialDayEntry() {
   </main></div>;
 }
 
+function asTextList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string' && Boolean(item.trim()))
+    : [];
+}
+
+function asText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function DayContentDetails({ content }: { content: Record<string, unknown> | null | undefined }) {
+  const [revealAnswer, setRevealAnswer] = useState(false);
+  if (!content || Object.keys(content).length === 0) return null;
+
+  const prepTime = asText(content.prepTime);
+  const ingredients = asTextList(content.ingredients);
+  const steps = asTextList(content.steps);
+  const question = asText(content.question);
+  const options = asTextList(content.options);
+  const answer = asText(content.answer);
+  const explanation = asText(content.explanation);
+  const completionCue = asText(content.completionCue);
+  const example = asText(content.example);
+  const takeaway = asText(content.takeaway);
+  const reflectionCue = asText(content.reflectionCue);
+  const artPrompt = asText(content.artPrompt);
+  const styleNote = asText(content.styleNote);
+  const referenceDescription = asText(content.referenceDescription);
+  const dimensionsHint = asText(content.dimensionsHint);
+
+  const hasKnown = Boolean(
+    prepTime || ingredients.length || steps.length || question || options.length ||
+    answer || explanation || completionCue || example || takeaway || reflectionCue ||
+    artPrompt || styleNote || referenceDescription || dimensionsHint
+  );
+  if (!hasKnown) return null;
+
+  return <div className="day-structured">
+    {prepTime && <p className="structured-pill">Time: {prepTime}</p>}
+    {question && <div className="structured-block"><strong>Question</strong><p>{question}</p></div>}
+    {options.length > 0 && <div className="structured-block"><strong>Options</strong><ul>{options.map((opt, idx) => <li key={idx}>{opt}</li>)}</ul></div>}
+    {(answer || explanation) && <div className="structured-block">
+      {!revealAnswer
+        ? <button type="button" className="btn soft" onClick={() => setRevealAnswer(true)} data-testid="button-reveal-answer">Reveal answer</button>
+        : <>
+            {answer && <p><strong>Answer:</strong> {answer}</p>}
+            {explanation && <p>{explanation}</p>}
+          </>}
+    </div>}
+    {ingredients.length > 0 && <div className="structured-block"><strong>Ingredients</strong><ul>{ingredients.map((item, idx) => <li key={idx}>{item}</li>)}</ul></div>}
+    {steps.length > 0 && <div className="structured-block"><strong>Steps</strong><ol>{steps.map((item, idx) => <li key={idx}>{item}</li>)}</ol></div>}
+    {completionCue && <div className="structured-block"><strong>Done when</strong><p>{completionCue}</p></div>}
+    {example && <div className="structured-block"><strong>Example</strong><p>{example}</p></div>}
+    {takeaway && <div className="structured-block"><strong>Key takeaway</strong><p>{takeaway}</p></div>}
+    {reflectionCue && <div className="structured-block"><strong>Prompt to sit with</strong><p>{reflectionCue}</p></div>}
+    {artPrompt && <div className="structured-block"><strong>Art direction</strong><p>{artPrompt}</p>{styleNote && <p className="small-muted" style={{ textAlign: 'left', marginTop: 4 }}>{styleNote}</p>}</div>}
+    {referenceDescription && <div className="structured-block"><strong>Build reference</strong><p>{referenceDescription}</p>{dimensionsHint && <p className="small-muted" style={{ textAlign: 'left', marginTop: 4 }}>Size hint: {dimensionsHint}</p>}</div>}
+  </div>;
+}
+
 function CalendarPage() {
   const params = useParams<{ calendarId: string }>();
   const account = useGetMe({ query: { retry: false } });
@@ -304,7 +366,9 @@ function CalendarPage() {
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
   const [deleteError, setDeleteError] = useState('');
+  const [generateError, setGenerateError] = useState('');
   const deleteCalendar = useDeleteCalendar();
+  const generateDay = useGenerateCalendarDay();
 
   if (account.isLoading) return <div className="daybyday"><Header /><LoadingPage /></div>;
   if (account.isError && getErrorStatus(account.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo={`/calendar/${params.calendarId}`} /></div>;
@@ -315,6 +379,10 @@ function CalendarPage() {
 
   const calendar = calendarQuery.data;
   const contentDays = calendar.days.filter(hasDayContent).length;
+  const nextEmptyDay = Array.from({ length: 24 }, (_, idx) => idx + 1).find((num) => {
+    const candidate = calendar.days.find((d) => d.dayNumber === num);
+    return !candidate || !hasDayContent(candidate);
+  }) ?? 1;
   const tileDays: TutorialDay[] = Array.from({ length: 24 }, (_, index) => {
     const dayNumber = index + 1;
     const day = calendar.days.find((candidate) => candidate.dayNumber === dayNumber);
@@ -331,6 +399,22 @@ function CalendarPage() {
       body: day?.body ?? '',
     };
   });
+  const handleQuickGenerate = () => {
+    setGenerateError('');
+    generateDay.mutate(
+      { calendarId: calendar.id, dayNumber: nextEmptyDay, data: {} },
+      {
+        onSuccess: async (updated) => {
+          queryClient.setQueryData(getGetCalendarQueryKey(calendar.id), updated);
+          await queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() });
+          setLocation(`/calendar/${calendar.id}/day/${nextEmptyDay}`);
+        },
+        onError: (error) => {
+          setGenerateError(getErrorMessage(error, `Day ${nextEmptyDay} could not be generated. Try again.`));
+        },
+      },
+    );
+  };
   const deleteThisCalendar = () => {
     if (!window.confirm(`Delete “${calendar.title}”? This removes it from your account and immediately revokes its shared link.`)) return;
     deleteCalendar.mutate({ calendarId: calendar.id }, {
@@ -354,16 +438,31 @@ function CalendarPage() {
         <p className="body-copy">{calendar.goal}</p>
         <p className="small-muted" style={{ textAlign: 'left' }}>Theme: {calendar.theme.name} · {contentDays} of 24 days have content</p>
       </div>
-      <button type="button" className="btn soft" onClick={deleteThisCalendar} disabled={deleteCalendar.isPending} data-testid="button-delete-calendar">
-        {deleteCalendar.isPending ? 'Deleting…' : 'Delete calendar'}
-      </button>
+      <div className="calendar-header-actions">
+        {calendar.status === 'draft' && (
+          <button
+            type="button"
+            className="btn"
+            onClick={handleQuickGenerate}
+            disabled={generateDay.isPending}
+            data-testid="button-generate-next-day"
+          >
+            <WandSparkles size={15} />
+            {generateDay.isPending ? `Generating Day ${nextEmptyDay}…` : `Generate Day ${nextEmptyDay}`}
+          </button>
+        )}
+        <button type="button" className="btn soft" onClick={deleteThisCalendar} disabled={deleteCalendar.isPending} data-testid="button-delete-calendar">
+          {deleteCalendar.isPending ? 'Deleting…' : 'Delete calendar'}
+        </button>
+      </div>
     </div>
     {deleteError && <div className="form-error" role="alert">{deleteError}</div>}
+    {generateError && <div className="form-error" role="alert" data-testid="alert-generate-error">{generateError}</div>}
     {calendar.status === 'published' && calendar.shareToken && <div className="note-box">
       <ShieldCheck size={16} style={{ flex: 'none', color: '#6f8b6c' }} />
       <span><strong>Your calendar is published.</strong> <a href={`/share/${calendar.shareToken}`} className="text-link" data-testid="link-open-share">Open its public link <ArrowRight size={14} /></a></span>
     </div>}
-    {contentDays === 0 && <div className="empty-state draft-empty"><strong>This draft is saved to your account.</strong><br />It has 24 day slots ready. Manual day editing and AI generation are part of the next implementation phase.</div>}
+    {calendar.status === 'draft' && contentDays === 0 && <div className="empty-state draft-empty"><strong>This draft is saved to your account.</strong><br />Click <strong>Generate Day 1</strong> above or open any day tile below to generate AI content with automatic NSFW and language safety checks.</div>}
     <section className="calendar-board" aria-label="24-day Advent calendar">
         <div className="board-head"><div><span className="board-kicker">Your calendar</span><strong>One small step at a time</strong></div><span className="opened-pill"><Clock3 size={13} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : 'Draft'}</span></div>
         <div className="days-grid">{tileDays.map((day) => <DayTile key={day.dayNumber} day={day} onOpen={() => {
@@ -381,6 +480,16 @@ function CalendarDayEntry() {
   const calendarQuery = useGetCalendar(params.calendarId, {
     query: { enabled: Boolean(account.data), retry: false },
   });
+  const queryClient = useQueryClient();
+  const generateDay = useGenerateCalendarDay();
+  const [instructions, setInstructions] = useState('');
+  const [generateError, setGenerateError] = useState('');
+
+  useEffect(() => {
+    setInstructions('');
+    setGenerateError('');
+  }, [dayNumber, params.calendarId]);
+
   if (account.isLoading) return <div className="daybyday"><Header /><LoadingPage /></div>;
   if (account.isError && getErrorStatus(account.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo={`/calendar/${params.calendarId}/day/${params.dayNumber}`} /></div>;
   if (!account.data) return <div className="daybyday"><Header /><SignInRequired returnTo={`/calendar/${params.calendarId}/day/${params.dayNumber}`} /></div>;
@@ -394,6 +503,28 @@ function CalendarDayEntry() {
   const locked = calendar.status === 'published' && dayNumber > calendar.unlockedDays;
   if (locked) return <Shell user={account.data}><main className="page"><div className="empty-state"><strong>This day is not open yet.</strong><br />It will open according to the calendar’s shared schedule.</div></main></Shell>;
 
+  const dayPopulated = hasDayContent(day);
+  const handleGenerate = () => {
+    setGenerateError('');
+    generateDay.mutate(
+      {
+        calendarId: calendar.id,
+        dayNumber,
+        data: instructions.trim() ? { instructions: instructions.trim() } : {},
+      },
+      {
+        onSuccess: async (updated) => {
+          queryClient.setQueryData(getGetCalendarQueryKey(calendar.id), updated);
+          await queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() });
+          setInstructions('');
+        },
+        onError: (error) => {
+          setGenerateError(getErrorMessage(error, `Day ${dayNumber} could not be generated. Try again.`));
+        },
+      },
+    );
+  };
+
   return <div className="daybyday"><Header user={account.data} /><main className="day-screen">
     <article className="day-entry"><div className="day-entry-inner">
       <div className="day-entry-top"><span>{calendar.title}</span><span>DAY {String(dayNumber).padStart(2, '0')} / 24</span></div>
@@ -401,7 +532,44 @@ function CalendarDayEntry() {
       <p className="eyebrow">A small step, just for today</p>
       <h1>{day.title || `Day ${dayNumber}`}</h1>
       {day.body ? <p className="body-copy">{day.body}</p> : <p className="body-copy">This day has not been written yet.</p>}
+      <DayContentDetails content={day.content} />
       {day.imageKey && <p className="small-muted" style={{ textAlign: 'left' }}>Image reference: {day.imageKey}</p>}
+      {calendar.status === 'draft' && (
+        <section className="day-generator-box" aria-label={`Generate Day ${dayNumber}`}>
+          <label className="detail-label" htmlFor="day-instructions" style={{ marginTop: 0 }}>
+            Extra guidance for Day {dayNumber} (optional)
+            <input
+              id="day-instructions"
+              className="text-field"
+              maxLength={500}
+              placeholder="Example: Focus on a 5-minute beginner exercise"
+              value={instructions}
+              onChange={(event) => setInstructions(event.target.value)}
+              disabled={generateDay.isPending}
+              data-testid="input-day-instructions"
+            />
+          </label>
+          <div className="day-generator-actions">
+            <button
+              type="button"
+              className="btn"
+              onClick={handleGenerate}
+              disabled={generateDay.isPending}
+              data-testid="button-generate-day"
+            >
+              <WandSparkles size={15} />
+              {generateDay.isPending
+                ? 'Checking safety & generating…'
+                : dayPopulated ? `Regenerate Day ${dayNumber}` : `Generate Day ${dayNumber}`}
+            </button>
+            <span className="small-muted" style={{ textAlign: 'left', margin: 0 }}>
+              <ShieldCheck size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+              Checked for NSFW &amp; inappropriate language before saving.
+            </span>
+          </div>
+          {generateError && <div className="form-error" role="alert" data-testid="alert-day-generate-error">{generateError}</div>}
+        </section>
+      )}
       <div className="entry-actions">
         <Link href={`/calendar/${calendar.id}`} className="btn soft" data-testid="link-return-calendar"><ArrowLeft size={15} /> Return to calendar</Link>
         {dayNumber < 24 && <Link href={`/calendar/${calendar.id}/day/${dayNumber + 1}`} className="btn" data-testid="link-next-day">Next day <ArrowRight size={15} /></Link>}
@@ -466,6 +634,7 @@ function SharedDayEntry() {
       <p className="eyebrow">A small step, just for today</p>
       <h1>{day.title || `Day ${dayNumber}`}</h1>
       <p className="body-copy">{day.body || 'This day has no text entry.'}</p>
+      <DayContentDetails content={day.content} />
       <div className="entry-actions"><Link href={`/share/${params.shareToken}`} className="btn soft"><ArrowLeft size={15} /> Return to calendar</Link></div>
     </div></article>
   </main></div>;

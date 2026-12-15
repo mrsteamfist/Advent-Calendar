@@ -92,6 +92,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ContentBlocked"
 
   /calendars/{calendarId}:
     parameters:
@@ -136,6 +138,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Published"
+        "422":
+          $ref: "#/components/responses/ContentBlocked"
     delete:
       operationId: deleteCalendar
       tags: [calendars]
@@ -147,6 +151,46 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /calendars/{calendarId}/days/{dayNumber}/generate:
+    parameters:
+      - $ref: "#/components/parameters/CalendarId"
+      - name: dayNumber
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 24
+    post:
+      operationId: generateCalendarDay
+      tags: [calendars]
+      summary: Generate content for one draft day with AI and safety moderation
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateCalendarDayRequest"
+      responses:
+        "200":
+          description: Day generated and saved to the draft calendar
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Published"
+        "422":
+          $ref: "#/components/responses/ContentBlocked"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /calendars/{calendarId}/publish:
     parameters:
@@ -230,6 +274,18 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
     Published:
       description: The calendar is published and cannot be changed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ContentBlocked:
+      description: Request or generated content violates content safety rules (NSFW, inappropriate language, or dangerous content)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ServiceUnavailable:
+      description: Moderation or AI generation service is temporarily unavailable
       content:
         application/json:
           schema:
@@ -484,6 +540,14 @@ components:
           type: string
           description: IANA time zone, e.g. America/New_York
       required: [startDate, timeZone]
+
+    GenerateCalendarDayRequest:
+      type: object
+      properties:
+        instructions:
+          type: string
+          maxLength: 500
+          description: Optional extra guidance for generating this specific day.
 
     SharedDay:
       type: object
