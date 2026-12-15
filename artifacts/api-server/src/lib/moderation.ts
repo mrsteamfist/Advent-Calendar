@@ -83,6 +83,13 @@ export type JevModerationScores = {
 
 export type JevEvaluator = (text: string) => Promise<JevModerationScores>;
 
+let evaluatorOverride: JevEvaluator | null = null;
+
+/** Tests swap in a fake evaluator so no real moderation call is made. */
+export function setModerationEvaluatorForTests(evaluate: JevEvaluator | null) {
+  evaluatorOverride = evaluate;
+}
+
 let cachedClient: TypeSafeClient | null = null;
 
 function getJevClient(): TypeSafeClient {
@@ -177,7 +184,7 @@ export async function moderateText(
     };
   }
 
-  const evaluate = options?.evaluateJev ?? evaluateWithJev;
+  const evaluate = options?.evaluateJev ?? evaluatorOverride ?? evaluateWithJev;
   const scores = await evaluate(combined);
 
   if (scores.nsfw >= NSFW_THRESHOLD) {

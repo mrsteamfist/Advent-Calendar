@@ -1,7 +1,56 @@
-import { openai } from "@workspace/integrations-openai-ai-server";
 import type { Calendar, CalendarDay } from "@workspace/db";
 
-export const GENERATION_MODEL = "gpt-6.1-sol";
+/** Model served by Replit's OpenAI AI Integration; override with AI_GENERATION_MODEL. */
+export const GENERATION_MODEL =
+  process.env["AI_GENERATION_MODEL"] || "gpt-6.1-sol";
+
+/** The slice of the OpenAI SDK client the generator uses. */
+export type ChatCompletionClient = {
+  chat: {
+    completions: {
+      create(params: {
+        model: string;
+        max_completion_tokens: number;
+        response_format: { type: "json_object" };
+        messages: { role: "system" | "user"; content: string }[];
+      }): Promise<{
+        choices: { message?: { content?: string | null } | null }[];
+      }>;
+    };
+  };
+};
+
+let clientOverride: ChatCompletionClient | null = null;
+
+/** Tests swap in a fake client so no real AI call is made. */
+export function setGenerationClientForTests(
+  client: ChatCompletionClient | null,
+) {
+  clientOverride = client;
+}
+
+export function isAiIntegrationConfigured(): boolean {
+  return Boolean(
+    process.env["AI_INTEGRATIONS_OPENAI_BASE_URL"] &&
+    process.env["AI_INTEGRATIONS_OPENAI_API_KEY"],
+  );
+}
+
+/**
+ * Replit's OpenAI AI Integration client. Loaded lazily: the integration
+ * package throws on import when its env vars are missing, and that must not
+ * stop the rest of the API from starting.
+ */
+async function getClient(): Promise<ChatCompletionClient> {
+  if (clientOverride) return clientOverride;
+  if (!isAiIntegrationConfigured()) {
+    throw new GenerationError(
+      "AI generation isn't set up. Add Replit's OpenAI AI Integration to this Repl, then restart the API server.",
+    );
+  }
+  const { openai } = await import("@workspace/integrations-openai-ai-server");
+  return openai as unknown as ChatCompletionClient;
+}
 
 export type GeneratedDayPayload = {
   title: string;
@@ -147,7 +196,8 @@ export async function generateCalendarDayContent(params: {
     .join("\n");
 
   try {
-    const response = await openai.chat.completions.create({
+    const client = await getClient();
+    const response = await client.chat.completions.create({
       model: GENERATION_MODEL,
       max_completion_tokens: 8192,
       response_format: { type: "json_object" },

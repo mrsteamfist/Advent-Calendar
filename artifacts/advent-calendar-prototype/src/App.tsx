@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
@@ -7,9 +7,10 @@ import NotFound from '@/pages/not-found';
 import './app.css';
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, CircleHelp, Clock3,
-  Gift, LockKeyhole, Sparkles, Users, WandSparkles, Leaf, ShieldCheck,
+  Copy, Gift, LockKeyhole, Send, Share2, Sparkles, Users, WandSparkles, Leaf, ShieldCheck,
 } from 'lucide-react';
 import {
+  generateCalendarDay,
   getGetCalendarQueryKey,
   getGetMeQueryKey,
   getListCalendarsQueryKey,
@@ -20,6 +21,7 @@ import {
   useGetMe,
   useGetSharedCalendar,
   useListCalendars,
+  usePublishCalendar,
 } from '@workspace/api-client-react';
 import type {
   CalendarDetail as ApiCalendarDetail,
@@ -33,6 +35,7 @@ import {
   Switch,
   useParams,
   useLocation,
+  useSearch,
   Router as WouterRouter,
 } from 'wouter';
 
@@ -172,7 +175,7 @@ function SignIn() {
       <section className="signin-form">
         <span className="demo-note"><ShieldCheck size={13} /> REPLIT ACCOUNT</span>
         <h2>Your next day<br />is waiting.</h2>
-        <p className="body-copy">Sign in with Replit to see your calendars and save a new draft. Day by Day never asks for your Replit password.</p>
+        <p className="body-copy">Sign in with Replit to create and share calendars. Day by Day never asks for your Replit password.</p>
         {account.isLoading && <p className="small-muted" role="status">Checking your sign-in…</p>}
         {account.isError && getErrorStatus(account.error) !== 401 && <p className="form-error" role="alert">{getErrorMessage(account.error, 'Sign-in is temporarily unavailable. Try again in a moment.')}</p>}
         <a className="btn signin-submit" href={signInHref('/dashboard')} data-testid="button-replit-sign-in">
@@ -217,11 +220,11 @@ function Dashboard() {
             <div className="owned-meta"><span><BookOpen size={14} /> 24 days</span><span><Clock3 size={14} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : 'Draft'}</span><span>{calendar.status === 'published' ? 'Published' : 'Not published'}</span></div>
           </div>
         </Link>
-        {calendar.shareToken && <a className="text-link calendar-share-link" href={`/share/${calendar.shareToken}`} data-testid={`link-share-${calendar.id}`}>Open public share page <ArrowRight size={14} /></a>}
+        {calendar.shareToken && <div className="calendar-share-actions"><CopyShareLinkButton shareToken={calendar.shareToken} label="Copy share link" /><a className="text-link calendar-share-link" href={`/share/${calendar.shareToken}`} data-testid={`link-share-${calendar.id}`}>Open public page <ArrowRight size={14} /></a></div>}
       </div>)}</div> : <div className="empty-state"><strong>No calendars yet.</strong><br />Create your first 24-day calendar. It will be saved to your account.</div>}
     </section>
     <section className="shared-section" aria-labelledby="shared-heading">
-      <div className="section-head"><div><p className="eyebrow">A little kindness, passed along</p><h2 id="shared-heading">Shared with you</h2><p className="section-intro">Shared calendars open from their link. Saving them to this list is planned for a later phase.</p></div><span className="shared-count"><Users size={14} /> Link access</span></div>
+      <div className="section-head"><div><p className="eyebrow">A little kindness, passed along</p><h2 id="shared-heading">Shared with you</h2><p className="section-intro">Shared calendars open straight from their link; no account needed.</p></div><span className="shared-count"><Users size={14} /> Link access</span></div>
       <div className="empty-state">When someone shares a calendar link, open it to view the same published calendar they created.</div>
     </section>
     <aside className="bottom-note"><span className="mini-calendar"><strong>24</strong></span><span><strong>New to Day by Day?</strong> <Link href="/guide" className="text-link">Read the calendar guide <ArrowRight size={14} /></Link></span></aside>
@@ -357,8 +360,116 @@ function DayContentDetails({ content }: { content: Record<string, unknown> | nul
   </div>;
 }
 
+function shareUrl(shareToken: string): string {
+  return `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, '')}/share/${shareToken}`;
+}
+
+function localDateInputValue(date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function browserTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
+function CopyShareLinkButton({ shareToken, label = 'Copy link' }: { shareToken: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    const url = shareUrl(shareToken);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      window.prompt('Copy this link:', url);
+    }
+  };
+  return <button type="button" className="btn" onClick={copy} data-testid={`button-copy-share-${shareToken}`}>
+    {copied ? <Check size={15} /> : <Copy size={15} />} {copied ? 'Copied' : label}
+  </button>;
+}
+
+function SharePanel({ title, shareToken }: { title: string; shareToken: string }) {
+  const url = shareUrl(shareToken);
+  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  return <section className="share-panel" aria-labelledby="share-heading">
+    <p className="eyebrow">Your calendar is published</p>
+    <h2 id="share-heading">Share it with anyone.</h2>
+    <p className="body-copy">Anyone with this link can open the calendar without signing in. Everyone sees the same days, opening on the same schedule.</p>
+    <div className="share-row">
+      <input className="text-field share-url" readOnly value={url} aria-label="Share link" onFocus={(event) => event.currentTarget.select()} data-testid="input-share-url" />
+      <CopyShareLinkButton shareToken={shareToken} />
+      {canNativeShare && <button type="button" className="btn soft" onClick={() => { navigator.share({ title, url }).catch(() => undefined); }} data-testid="button-native-share"><Share2 size={15} /> Share</button>}
+      <a className="btn soft" href={url} target="_blank" rel="noreferrer" data-testid="link-open-share">Open <ArrowRight size={14} /></a>
+    </div>
+  </section>;
+}
+
+function PublishPanel({ calendar }: { calendar: ApiCalendarDetail }) {
+  const queryClient = useQueryClient();
+  const publish = usePublishCalendar();
+  const [startDate, setStartDate] = useState(() => localDateInputValue());
+  const [timeZone, setTimeZone] = useState(browserTimeZone);
+  const [error, setError] = useState('');
+  const timeZones = useMemo(() => {
+    try {
+      const zones = Intl.supportedValuesOf('timeZone');
+      return zones.includes(timeZone) ? zones : [timeZone, ...zones];
+    } catch {
+      return [timeZone];
+    }
+    // The browser's zone list is fixed; only compute it once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const submit = () => {
+    setError('');
+    if (!startDate) {
+      setError('Choose the date Day 1 opens.');
+      return;
+    }
+    if (!window.confirm(`Publish “${calendar.title}”? Its content will be locked and a share link will be created.`)) return;
+    publish.mutate({ calendarId: calendar.id, data: { startDate, timeZone } }, {
+      onSuccess: async (updated) => {
+        queryClient.setQueryData(getGetCalendarQueryKey(calendar.id), updated);
+        await queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() });
+      },
+      onError: (publishError) => setError(getErrorMessage(publishError, 'The calendar could not be published. Try again.')),
+    });
+  };
+
+  return <section className="share-panel" aria-labelledby="publish-heading">
+    <p className="eyebrow">All 24 days are ready</p>
+    <h2 id="publish-heading">Publish and get a share link.</h2>
+    <p className="body-copy">Day 1 opens on the start date, then one new day opens each midnight in the chosen time zone. After publishing, the content can’t be changed.</p>
+    <div className="publish-fields">
+      <label className="detail-label">Day 1 opens on
+        <input type="date" className="text-field" value={startDate} onChange={(event) => setStartDate(event.target.value)} data-testid="input-start-date" />
+      </label>
+      <label className="detail-label">Time zone
+        <select className="select-field" value={timeZone} onChange={(event) => setTimeZone(event.target.value)} data-testid="select-time-zone">
+          {timeZones.map((zone) => <option key={zone} value={zone}>{zone}</option>)}
+        </select>
+      </label>
+      <button type="button" className="btn" onClick={submit} disabled={publish.isPending} data-testid="button-publish-calendar">
+        <Send size={15} /> {publish.isPending ? 'Publishing…' : 'Publish calendar'}
+      </button>
+    </div>
+    {error && <div className="form-error" role="alert" data-testid="alert-publish-error">{error}</div>}
+  </section>;
+}
+
+/** Days generated at once when filling a draft; small enough for the AI provider's rate limits. */
+const GENERATION_CONCURRENCY = 3;
+
 function CalendarPage() {
   const params = useParams<{ calendarId: string }>();
+  const search = useSearch();
   const account = useGetMe({ query: { retry: false } });
   const calendarQuery = useGetCalendar(params.calendarId, {
     query: { enabled: Boolean(account.data), retry: false },
@@ -367,8 +478,55 @@ function CalendarPage() {
   const [, setLocation] = useLocation();
   const [deleteError, setDeleteError] = useState('');
   const [generateError, setGenerateError] = useState('');
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const stopRequested = useRef(false);
+  const autoStarted = useRef(false);
   const deleteCalendar = useDeleteCalendar();
-  const generateDay = useGenerateCalendarDay();
+
+  const emptyDayNumbers = (calendar: ApiCalendarDetail) => Array.from({ length: 24 }, (_, idx) => idx + 1).filter((num) => {
+    const candidate = calendar.days.find((d) => d.dayNumber === num);
+    return !candidate || !hasDayContent(candidate);
+  });
+
+  /** Generate every empty day with AI, a few at a time, saving each as it lands. */
+  const generateRemaining = async (calendar: ApiCalendarDetail) => {
+    const queue = emptyDayNumbers(calendar);
+    if (!queue.length || progress) return;
+    stopRequested.current = false;
+    setGenerateError('');
+    setProgress({ done: 0, total: queue.length });
+    const outcome = { failure: '' };
+    const worker = async () => {
+      while (queue.length && !stopRequested.current && !outcome.failure) {
+        const dayNumber = queue.shift()!;
+        try {
+          const updated = await generateCalendarDay(calendar.id, dayNumber, {});
+          const fresh = updated.days.find((d) => d.dayNumber === dayNumber);
+          // Merge only this day: responses can arrive out of order.
+          queryClient.setQueryData<ApiCalendarDetail>(getGetCalendarQueryKey(calendar.id), (old) =>
+            old && fresh ? { ...old, days: old.days.map((d) => (d.dayNumber === dayNumber ? fresh : d)) } : updated);
+          setProgress((current) => current && { ...current, done: current.done + 1 });
+        } catch (error) {
+          outcome.failure ||= getErrorMessage(error, `Day ${dayNumber} could not be generated.`);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(GENERATION_CONCURRENCY, queue.length) }, worker));
+    setProgress(null);
+    if (outcome.failure) setGenerateError(`${outcome.failure} Finished days were saved. Select “Generate remaining days” to continue.`);
+    await queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() });
+  };
+
+  // Arriving from the creator with ?generate=all starts filling the draft right away.
+  useEffect(() => {
+    const calendar = calendarQuery.data;
+    if (!calendar || autoStarted.current) return;
+    if (new URLSearchParams(search).get('generate') !== 'all') return;
+    autoStarted.current = true;
+    setLocation(`/calendar/${calendar.id}`, { replace: true });
+    if (calendar.status === 'draft') void generateRemaining(calendar);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calendarQuery.data, search]);
 
   if (account.isLoading) return <div className="daybyday"><Header /><LoadingPage /></div>;
   if (account.isError && getErrorStatus(account.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo={`/calendar/${params.calendarId}`} /></div>;
@@ -379,10 +537,7 @@ function CalendarPage() {
 
   const calendar = calendarQuery.data;
   const contentDays = calendar.days.filter(hasDayContent).length;
-  const nextEmptyDay = Array.from({ length: 24 }, (_, idx) => idx + 1).find((num) => {
-    const candidate = calendar.days.find((d) => d.dayNumber === num);
-    return !candidate || !hasDayContent(candidate);
-  }) ?? 1;
+  const remaining = 24 - contentDays;
   const tileDays: TutorialDay[] = Array.from({ length: 24 }, (_, index) => {
     const dayNumber = index + 1;
     const day = calendar.days.find((candidate) => candidate.dayNumber === dayNumber);
@@ -399,22 +554,6 @@ function CalendarPage() {
       body: day?.body ?? '',
     };
   });
-  const handleQuickGenerate = () => {
-    setGenerateError('');
-    generateDay.mutate(
-      { calendarId: calendar.id, dayNumber: nextEmptyDay, data: {} },
-      {
-        onSuccess: async (updated) => {
-          queryClient.setQueryData(getGetCalendarQueryKey(calendar.id), updated);
-          await queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() });
-          setLocation(`/calendar/${calendar.id}/day/${nextEmptyDay}`);
-        },
-        onError: (error) => {
-          setGenerateError(getErrorMessage(error, `Day ${nextEmptyDay} could not be generated. Try again.`));
-        },
-      },
-    );
-  };
   const deleteThisCalendar = () => {
     if (!window.confirm(`Delete “${calendar.title}”? This removes it from your account and immediately revokes its shared link.`)) return;
     deleteCalendar.mutate({ calendarId: calendar.id }, {
@@ -439,30 +578,26 @@ function CalendarPage() {
         <p className="small-muted" style={{ textAlign: 'left' }}>Theme: {calendar.theme.name} · {contentDays} of 24 days have content</p>
       </div>
       <div className="calendar-header-actions">
-        {calendar.status === 'draft' && (
-          <button
-            type="button"
-            className="btn"
-            onClick={handleQuickGenerate}
-            disabled={generateDay.isPending}
-            data-testid="button-generate-next-day"
-          >
-            <WandSparkles size={15} />
-            {generateDay.isPending ? `Generating Day ${nextEmptyDay}…` : `Generate Day ${nextEmptyDay}`}
-          </button>
-        )}
-        <button type="button" className="btn soft" onClick={deleteThisCalendar} disabled={deleteCalendar.isPending} data-testid="button-delete-calendar">
+        {calendar.status === 'draft' && remaining > 0 && (progress
+          ? <button type="button" className="btn soft" onClick={() => { stopRequested.current = true; }} data-testid="button-stop-generating">Stop after current days</button>
+          : <button type="button" className="btn" onClick={() => void generateRemaining(calendar)} data-testid="button-generate-remaining">
+              <WandSparkles size={15} /> {remaining === 24 ? 'Generate all 24 days' : `Generate remaining days (${remaining})`}
+            </button>)}
+        <button type="button" className="btn soft" onClick={deleteThisCalendar} disabled={deleteCalendar.isPending || Boolean(progress)} data-testid="button-delete-calendar">
           {deleteCalendar.isPending ? 'Deleting…' : 'Delete calendar'}
         </button>
       </div>
     </div>
+    {progress && <div className="generation-progress" role="status" data-testid="status-generation-progress">
+      <div className="generation-progress-text"><WandSparkles size={14} /> Writing your days with AI… {progress.done} of {progress.total} done</div>
+      <div className="generation-progress-track"><span style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} /></div>
+      <p className="small-muted" style={{ textAlign: 'left' }}>Each day is checked for NSFW and harmful content before it is saved. You can open finished days while the rest are written.</p>
+    </div>}
     {deleteError && <div className="form-error" role="alert">{deleteError}</div>}
     {generateError && <div className="form-error" role="alert" data-testid="alert-generate-error">{generateError}</div>}
-    {calendar.status === 'published' && calendar.shareToken && <div className="note-box">
-      <ShieldCheck size={16} style={{ flex: 'none', color: '#6f8b6c' }} />
-      <span><strong>Your calendar is published.</strong> <a href={`/share/${calendar.shareToken}`} className="text-link" data-testid="link-open-share">Open its public link <ArrowRight size={14} /></a></span>
-    </div>}
-    {calendar.status === 'draft' && contentDays === 0 && <div className="empty-state draft-empty"><strong>This draft is saved to your account.</strong><br />Click <strong>Generate Day 1</strong> above or open any day tile below to generate AI content with automatic NSFW and language safety checks.</div>}
+    {calendar.status === 'published' && calendar.shareToken && <SharePanel title={calendar.title} shareToken={calendar.shareToken} />}
+    {calendar.status === 'draft' && remaining === 0 && <PublishPanel calendar={calendar} />}
+    {calendar.status === 'draft' && contentDays === 0 && !progress && <div className="empty-state draft-empty"><strong>This draft is saved to your account.</strong><br />Select <strong>Generate all 24 days</strong> to have AI write the calendar, or open any day to generate it with your own guidance.</div>}
     <section className="calendar-board" aria-label="24-day Advent calendar">
         <div className="board-head"><div><span className="board-kicker">Your calendar</span><strong>One small step at a time</strong></div><span className="opened-pill"><Clock3 size={13} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : 'Draft'}</span></div>
         <div className="days-grid">{tileDays.map((day) => <DayTile key={day.dayNumber} day={day} onOpen={() => {
@@ -613,6 +748,10 @@ function SharedCalendarPage() {
         <div className="lesson-card-head"><div className="lesson-meta"><span>DAY {String(selectedDay).padStart(2, '0')}</span><span>{selected?.state === 'open' ? 'AVAILABLE' : 'LOCKED'}</span></div><h2>{selected?.title ?? 'A day is waiting'}</h2><p>{selected?.state === 'open' ? (selected.body || 'This day has no text entry.') : 'This day will open on its shared schedule.'}</p></div>
       </aside>
     </div>
+    <div className="shared-actions">
+      <CopyShareLinkButton shareToken={params.shareToken} label="Copy this link" />
+      <Link href="/create" className="btn soft" data-testid="link-make-own-calendar"><Sparkles size={15} /> Make your own calendar</Link>
+    </div>
     <p className="small-muted" style={{ textAlign: 'left' }}>This page is public. Locked-day content is not sent to the browser.</p>
   </main></Shell>;
 }
@@ -719,7 +858,7 @@ function Generator() {
         queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() }),
         queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() }),
       ]);
-      setLocation(`/calendar/${calendar.id}`);
+      setLocation(`/calendar/${calendar.id}?generate=all`);
     } catch (error) {
       setSubmitError(getErrorMessage(error, 'The calendar could not be saved. Try again.'));
     }
@@ -729,7 +868,7 @@ function Generator() {
   if (account.isError && getErrorStatus(account.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo="/create" /></div>;
   if (!account.data) return <div className="daybyday"><Header /><SignInRequired returnTo="/create" /></div>;
   return <Shell active="create" user={account.data}><main className="page">
-    <div className="generator-intro"><div><p className="eyebrow">A small ritual, made for you</p><h1 className="display">Make room for a little wonder.</h1><p className="body-copy">Set up a calendar draft. The first-day panel is an example preview; AI content generation will be added in a later phase.</p></div><span className="demo-note"><ShieldCheck size={13} /> SAVED TO YOUR ACCOUNT</span></div>
+    <div className="generator-intro"><div><p className="eyebrow">A small ritual, made for you</p><h1 className="display">Make room for a little wonder.</h1><p className="body-copy">Describe your calendar and AI will write all 24 days. Review or regenerate any day, then publish it and share the link.</p></div><span className="demo-note"><ShieldCheck size={13} /> SAVED TO YOUR ACCOUNT</span></div>
     <label className="form-title" htmlFor="calendar-title">Calendar title</label>
     <input id="calendar-title" className="text-field" maxLength={120} value={draft.title} onChange={event => update('title', event.target.value)} data-testid="input-calendar-title" />
     <div className="divider" />
@@ -786,7 +925,7 @@ function Generator() {
         <section className="sample-card">
           <div className="sample-card-head"><div><span className="eyebrow">A few sample entries</span><h3>See how the day can change.</h3></div><WandSparkles size={18} /></div>
           <div className="sample-tabs" role="tablist" aria-label="Sample entries">{sampleKeys.map(key => <button key={key} type="button" role="tab" aria-selected={sample === key} className={sample === key ? 'active' : ''} onClick={() => setSample(key)} data-testid={`button-sample-${key}`}>{config.samples[key].label}</button>)}</div>
-          <div className="sample-explain"><Leaf size={14} style={{ flex: 'none', color: '#6f8b6c' }} /><span><strong>{sampleDescription}</strong> This is a local example only. Creating a draft saves its title, goal, type, and theme to your account; it does not generate day content.</span></div>
+          <div className="sample-explain"><Leaf size={14} style={{ flex: 'none', color: '#6f8b6c' }} /><span><strong>{sampleDescription}</strong> These are examples. After you create the calendar, AI writes its 24 days from your goal, type, and difficulty setting.</span></div>
         </section>
       </aside>
     </div>
@@ -794,7 +933,7 @@ function Generator() {
     <div className="generator-bottom">
       <p><LockKeyhole size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />Your draft is saved to your account.</p>
       <button className="btn" type="button" onClick={submit} disabled={createCalendar.isPending || !account.data.canCreateCalendar} data-testid="button-create-calendar-submit">
-        {createCalendar.isPending ? 'Saving draft…' : 'Save calendar draft'} <ArrowRight size={15} />
+        {createCalendar.isPending ? 'Creating…' : 'Create & generate 24 days'} <ArrowRight size={15} />
       </button>
     </div>
     {!account.data.canCreateCalendar && <div className="form-error" role="status">

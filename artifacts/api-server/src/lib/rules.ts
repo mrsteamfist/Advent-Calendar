@@ -5,14 +5,35 @@
 import { randomBytes } from "node:crypto";
 
 export const DAYS_PER_CALENDAR = 24;
-export const FREE_GENERATION_INTERVAL_DAYS = 25;
-export const FREE_OWNED_CALENDAR_LIMIT = 1;
-/** Paid limit is an open product decision; `null` means unlimited for now. */
-export const PAID_OWNED_CALENDAR_LIMIT: number | null = null;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type Plan = "free" | "paid";
+
+/** `null` means no limit. */
+export type PlanLimits = Record<
+  Plan,
+  { ownedCalendars: number | null; generationIntervalDays: number | null }
+>;
+
+/**
+ * The free-plan limits described in the product design (one calendar at a
+ * time, one creation every 25 days). Kept so they can be switched back on.
+ */
+export const PRODUCT_DESIGN_PLAN_LIMITS: PlanLimits = {
+  free: { ownedCalendars: 1, generationIntervalDays: 25 },
+  paid: { ownedCalendars: null, generationIntervalDays: null },
+};
+
+/**
+ * Limits the API enforces today. The owner asked (2026-12-14) not to cap how
+ * many calendars anyone can make, so every plan is unlimited until billing
+ * exists. Set this to PRODUCT_DESIGN_PLAN_LIMITS to restore the design rules.
+ */
+export const ACTIVE_PLAN_LIMITS: PlanLimits = {
+  free: { ownedCalendars: null, generationIntervalDays: null },
+  paid: { ownedCalendars: null, generationIntervalDays: null },
+};
 
 export type CreateEligibility =
   | { ok: true }
@@ -25,54 +46,46 @@ export type CreateEligibility =
     };
 
 /**
- * Whether the user may create (generate) another calendar now.
- * Free: one owned calendar at a time, and one creation per 25 days counted
- * from the last creation (deleting a calendar does not reset it).
+ * Whether the user may create (generate) another calendar now. The interval
+ * is counted from the last creation, so deleting a calendar does not reset it.
  */
 export function checkCreateEligibility(input: {
   plan: Plan;
   activeOwnedCount: number;
   lastGenerationAt: Date | null;
   now: Date;
+  limits?: PlanLimits;
 }): CreateEligibility {
-  const { plan, activeOwnedCount, lastGenerationAt, now } = input;
+  const { plan, activeOwnedCount } = input;
+  const limits = input.limits ?? ACTIVE_PLAN_LIMITS;
 
-  if (plan === "paid") {
-    if (
-      PAID_OWNED_CALENDAR_LIMIT !== null &&
-      activeOwnedCount >= PAID_OWNED_CALENDAR_LIMIT
-    ) {
-      return { ok: false, reason: "paid_calendar_limit" };
-    }
-    return { ok: true };
+  const nextEligibleAt = nextEligibleGenerationAt(input);
+  if (nextEligibleAt) {
+    return { ok: false, reason: "generation_interval", nextEligibleAt };
   }
 
-  if (lastGenerationAt) {
-    const nextEligibleAt = new Date(
-      lastGenerationAt.getTime() + FREE_GENERATION_INTERVAL_DAYS * DAY_MS,
-    );
-    if (now < nextEligibleAt) {
-      return { ok: false, reason: "generation_interval", nextEligibleAt };
-    }
-  }
-
-  if (activeOwnedCount >= FREE_OWNED_CALENDAR_LIMIT) {
-    return { ok: false, reason: "free_calendar_limit" };
+  const owned = limits[plan].ownedCalendars;
+  if (owned !== null && activeOwnedCount >= owned) {
+    return {
+      ok: false,
+      reason: plan === "paid" ? "paid_calendar_limit" : "free_calendar_limit",
+    };
   }
 
   return { ok: true };
 }
 
-/** Next time a free user may generate, or null if they can now / are paid. */
+/** End of the running generation interval, or null if none is running. */
 export function nextEligibleGenerationAt(input: {
   plan: Plan;
   lastGenerationAt: Date | null;
   now: Date;
+  limits?: PlanLimits;
 }): Date | null {
-  if (input.plan === "paid" || !input.lastGenerationAt) return null;
-  const next = new Date(
-    input.lastGenerationAt.getTime() + FREE_GENERATION_INTERVAL_DAYS * DAY_MS,
-  );
+  const interval = (input.limits ?? ACTIVE_PLAN_LIMITS)[input.plan]
+    .generationIntervalDays;
+  if (interval === null || !input.lastGenerationAt) return null;
+  const next = new Date(input.lastGenerationAt.getTime() + interval * DAY_MS);
   return input.now < next ? next : null;
 }
 

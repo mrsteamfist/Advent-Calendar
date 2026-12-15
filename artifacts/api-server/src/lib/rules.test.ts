@@ -1,17 +1,21 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  ACTIVE_PLAN_LIMITS,
   checkCreateEligibility,
   localDate,
   newShareToken,
   nextEligibleGenerationAt,
+  PRODUCT_DESIGN_PLAN_LIMITS,
   unlockedDayCount,
 } from "./rules.ts";
 
 const now = new Date("2026-12-13T12:00:00Z");
 const daysAgo = (n: number) => new Date(now.getTime() - n * 86_400_000);
 
-describe("checkCreateEligibility", () => {
+describe("checkCreateEligibility with the design limits", () => {
+  const limits = PRODUCT_DESIGN_PLAN_LIMITS;
+
   it("allows a new free user", () => {
     assert.deepEqual(
       checkCreateEligibility({
@@ -19,6 +23,7 @@ describe("checkCreateEligibility", () => {
         activeOwnedCount: 0,
         lastGenerationAt: null,
         now,
+        limits,
       }),
       { ok: true },
     );
@@ -30,6 +35,7 @@ describe("checkCreateEligibility", () => {
       activeOwnedCount: 0,
       lastGenerationAt: daysAgo(10),
       now,
+      limits,
     });
     assert.equal(r.ok, false);
     if (!r.ok) {
@@ -45,6 +51,7 @@ describe("checkCreateEligibility", () => {
         activeOwnedCount: 1,
         lastGenerationAt: daysAgo(30),
         now,
+        limits,
       }),
       { ok: false, reason: "free_calendar_limit" },
     );
@@ -57,6 +64,7 @@ describe("checkCreateEligibility", () => {
         activeOwnedCount: 0,
         lastGenerationAt: daysAgo(25),
         now,
+        limits,
       }),
       { ok: true },
     );
@@ -69,19 +77,47 @@ describe("checkCreateEligibility", () => {
         activeOwnedCount: 5,
         lastGenerationAt: daysAgo(0),
         now,
+        limits,
       }),
       { ok: true },
     );
   });
 });
 
+describe("checkCreateEligibility with the active limits", () => {
+  it("does not cap how many calendars anyone can make", () => {
+    for (const plan of ["free", "paid"] as const) {
+      assert.deepEqual(ACTIVE_PLAN_LIMITS[plan], {
+        ownedCalendars: null,
+        generationIntervalDays: null,
+      });
+      assert.deepEqual(
+        checkCreateEligibility({
+          plan,
+          activeOwnedCount: 50,
+          lastGenerationAt: daysAgo(0),
+          now,
+        }),
+        { ok: true },
+      );
+      assert.equal(
+        nextEligibleGenerationAt({ plan, lastGenerationAt: daysAgo(0), now }),
+        null,
+      );
+    }
+  });
+});
+
 describe("nextEligibleGenerationAt", () => {
+  const limits = PRODUCT_DESIGN_PLAN_LIMITS;
+
   it("is null for paid users and when already eligible", () => {
     assert.equal(
       nextEligibleGenerationAt({
         plan: "paid",
         lastGenerationAt: daysAgo(1),
         now,
+        limits,
       }),
       null,
     );
@@ -90,6 +126,7 @@ describe("nextEligibleGenerationAt", () => {
         plan: "free",
         lastGenerationAt: daysAgo(26),
         now,
+        limits,
       }),
       null,
     );

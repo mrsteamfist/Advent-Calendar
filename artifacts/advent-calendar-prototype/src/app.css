@@ -305,3 +305,20 @@ button.day-tile { cursor:pointer; }
  .signin-art { min-height:420px;padding:27px 23px; }
  .keepsake { transform:scale(.9);margin-top:6px;margin-bottom:-5px; }
 }
+.share-panel { margin-top:18px;padding:22px 24px;border:1px solid #dfd3bd;border-radius:14px;background:#fffdf8; }
+.share-panel h2 { margin:7px 0 0;color:var(--deep);font:500 28px/1.1 Georgia,serif;letter-spacing:-.04em; }
+.share-panel .body-copy { margin:8px 0 0;max-width:640px; }
+.share-row { display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px; }
+.share-url { flex:1 1 280px;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px; }
+.publish-fields { display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin-top:6px; }
+.publish-fields .detail-label { flex:1 1 200px; }
+.generation-progress { margin-top:18px;padding:16px 18px;border:1px solid #dfe5d6;border-radius:12px;background:#f3f6ee; }
+.generation-progress-text { display:flex;align-items:center;gap:8px;color:var(--green);font-size:12px;font-weight:800; }
+.generation-progress-track { height:7px;margin-top:10px;overflow:hidden;border-radius:100px;background:#dfe5d6; }
+.generation-progress-track span { display:block;height:100%;border-radius:100px;background:var(--green);transition:width .3s; }
+.calendar-share-actions { display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:10px; }
+.calendar-share-actions .btn { min-height:36px;font-size:11px; }
+.shared-actions { display:flex;flex-wrap:wrap;gap:10px;margin-top:22px; }
+@media (max-width: 640px) {
+  .share-row .btn, .publish-fields .btn, .shared-actions .btn { width:100%; }
+}

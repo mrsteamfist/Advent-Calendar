@@ -11,11 +11,12 @@ Users create a 24-day learning calendar with AI-generated daily activities and t
 - `pnpm run build` — typecheck + build all packages
 - `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
 - `pnpm --filter @workspace/db run push` — push DB schema changes to the **development** database
-- `pnpm --filter @workspace/api-server run test` — unit tests for product rules (Node's built-in test runner)
+- `pnpm --filter @workspace/api-server run test` — unit tests plus an end-to-end API test (`src/e2e.test.ts`: create → AI-generate 24 days → publish → public share link → delete). The e2e test runs the real app against an in-memory Postgres (PGlite) with fake AI/moderation, so it never touches the dev database or spends AI credits
 - Required env: `DATABASE_URL` — Postgres connection string, provided by Replit's Database tool (do not add it as a manual secret)
 - Required env: `SESSION_SECRET` — any long random string in Replit Secrets; the API refuses to start without it
 - Provided by Replit: `REPL_ID` (enables Replit Auth sign-in at `/api/login`)
-- Later env: AI provider key(s), billing keys — see implementation plan §2.4
+- Required for AI: Replit's **OpenAI AI Integration** (`AI_INTEGRATIONS_OPENAI_BASE_URL`, `AI_INTEGRATIONS_OPENAI_API_KEY`) generates day content; Replit's **OpenRouter AI Integration** (`AI_INTEGRATIONS_OPENROUTER_BASE_URL`, `AI_INTEGRATIONS_OPENROUTER_API_KEY`) runs content moderation. Both are injected by Replit; no API keys of your own. Without them the API still starts, but generating or saving text returns 503 with a setup message
+- Optional env: `AI_GENERATION_MODEL` overrides the text model (default in `src/lib/generator.ts`)
 
 ## Stack
 
@@ -39,13 +40,15 @@ Users create a 24-day learning calendar with AI-generated daily activities and t
 
 - Published calendars are immutable snapshots; all editing happens in `draft` status.
 - Two permission paths: owner routes need a session; `/api/shared/:shareToken` is public and read-only.
-- Rules (plan limits, 25-day interval, day locking) are enforced server-side; locked days' content is never sent to the client.
+- Rules (publish immutability, day locking, content moderation) are enforced server-side; locked days' content is never sent to the client.
+- Calendar-count limits are **off** at the owner's request: `ACTIVE_PLAN_LIMITS` in `src/lib/rules.ts` is unlimited for every plan. The design's free-plan rules (1 calendar, 25-day interval) live in `PRODUCT_DESIGN_PLAN_LIMITS` if they are wanted again.
+- AI runs only on the server. The browser fills a draft by calling `POST /api/calendars/:id/days/:n/generate` for each empty day (3 at a time); each call moderates the input, generates the day, moderates the output, then saves it.
 - The 25-day generation timer is stored in `generation_events`, separate from `calendars`.
 - Images go to Object Storage; the DB stores only keys.
 
 ## Product
 
-_Phase 1 UI: Replit sign-in, account/calendar reads, draft creation, owner detail/delete, and public share links use the API and PostgreSQL. Manual day editing and AI generation remain future phases. See the design and implementation docs for the target product._
+_Working flow: Replit sign-in → create a calendar → AI writes all 24 days (each day can be regenerated with extra guidance) → publish with a start date and time zone → copy/share the public link, which anyone can open without signing in → delete revokes the link. Not built yet: AI images (art/build/recipe pictures and theme thumbnails), a "Shared with me" list, viewer progress, and billing. See the design and implementation docs for the target product._
 
 ## User preferences
 
@@ -59,6 +62,7 @@ _Populate as you build._
 - Import local TS files in api-server with the `.ts` extension when a test imports them (e.g. `../lib/rules.ts`); Node runs tests without a build step.
 - Frontend calls the API with relative `/api/...` paths (path routing on one domain).
 - Native binaries for non-Linux platforms are stripped in `pnpm-workspace.yaml`; build in Replit, not on macOS.
+- Tests run through `tsx` (`node --import tsx --test`), so test files can import modules without `.ts` extensions.
 
 ## Pointers
 

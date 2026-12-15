@@ -30,6 +30,9 @@ and publishes it, anyone with the share link can view the same fixed calendar.
   the 25-day interval ends or wants to keep their current calendar while
   creating another.
 - Users may create multiple accounts. The product will not try to prevent this.
+- **Current build (owner decision, 2026-12-14):** calendar-count limits are
+  not enforced for any plan. The free-plan limits above stay the long-term
+  design and can be switched back on once paid plans exist.
 
 ### Sharing and published content
 

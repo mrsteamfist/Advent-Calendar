@@ -32,9 +32,19 @@ Status labels used below:
   create a calendar as a signed-in user. The preview browser used for visual
   checks cannot sign in. Test concurrent-create locking on real Postgres once
   signed-in account flows are available.
-- **Later phases:** manual day editing/publishing UI, saved shared calendars,
-  and AI generation are not connected yet. AI generation remains Phase 3;
-  do not make AI calls from the browser.
+- **AI generation and sharing: connected (2026-12-14).** Day content is
+  generated on the server through Replit's OpenAI AI Integration, with input
+  and output moderation through Replit's OpenRouter AI Integration. The
+  calendar page fills all empty days, then offers publishing (start date and
+  time zone) and a copyable public share link.
+- **Plan limits: off by owner decision (2026-12-14).** Anyone can create any
+  number of calendars. `ACTIVE_PLAN_LIMITS` in `rules.ts` is unlimited; the
+  design's free-plan limits are kept as `PRODUCT_DESIGN_PLAN_LIMITS`.
+- **End-to-end test:** `artifacts/api-server/src/e2e.test.ts` runs the real
+  API against in-memory Postgres (PGlite) with fake AI and moderation.
+- **Later phases:** AI images and object storage, theme thumbnails, saved
+  shared calendars, viewer progress and billing are not built yet. Do not
+  make AI calls from the browser.
 - **Proposed rule added:** publishing requires all 24 days to have content
   (`incomplete_days`). Change it in `routes/calendars.ts` if the product
   decides otherwise.
