@@ -16,24 +16,25 @@ Status labels used below:
 
 ## Progress
 
-- **Phase 1 backend: written, not yet run on Replit.** It covers the schema
-  (`users`, `sessions`, `calendars`, `calendar_days`, `generation_events`),
-  Replit Auth (`/api/login`, `/api/callback`, `/api/logout`), `GET /api/me`,
-  owner calendar CRUD plus publish, and the public
-  `GET /api/shared/:shareToken`.
-- **What is verified:** unit tests for the rules and the public shared view
-  (`pnpm --filter @workspace/api-server run test`). A one-off smoke test of
-  every route also passed against an in-memory Postgres (PGlite); that
-  script is not in the repo.
-- **What still needs checking on Replit:**
-  1. Sign-in end to end. The OIDC issuer and claims match
-     `https://replit.com/oidc/.well-known/openid-configuration`. Confirm that
-     `redirect_uri` (built from the request's host) is the public domain.
-  2. Concurrent-create locking (`pg_advisory_xact_lock`, `FOR UPDATE`) on
-     real Postgres. PGlite runs one backend, so it could not prove this.
-- **Phase 1 frontend: not started.** The prototype still uses hard-coded
-  data. Next, replace its demo login and collection with
-  `useGetMe`/`useListCalendars` from `@workspace/api-client-react`.
+- **Phase 1 backend: implemented and connected to development Postgres.** The
+  schema (`users`, `sessions`, `calendars`, `calendar_days`,
+  `generation_events`) is applied. Replit Auth, `/api/me`, owner calendar
+  routes, and the public shared-calendar route are running.
+- **What is verified:** API rule tests pass. On Replit, `/api/healthz` returns
+  200, unauthenticated `/api/me` and `/api/calendars` return 401, an invalid
+  share link returns 404, and `/api/login` starts the Replit sign-in redirect.
+- **Phase 1 frontend: connected.** The sign-in page uses Replit Auth; the
+  dashboard reads the signed-in user and owned calendars; calendar drafts are
+  created through the API and stored in Postgres; owner detail, delete, and
+  public share-link views use API data. The static guide and example preview
+  remain local UI content.
+- **Still needs end-to-end verification:** complete a real OAuth sign-in and
+  create a calendar as a signed-in user. The preview browser used for visual
+  checks cannot sign in. Test concurrent-create locking on real Postgres once
+  signed-in account flows are available.
+- **Later phases:** manual day editing/publishing UI, saved shared calendars,
+  and AI generation are not connected yet. AI generation remains Phase 3;
+  do not make AI calls from the browser.
 - **Proposed rule added:** publishing requires all 24 days to have content
   (`incomplete_days`). Change it in `routes/calendars.ts` if the product
   decides otherwise.
@@ -44,14 +45,14 @@ Status labels used below:
 
 | Area | State |
 | --- | --- |
-| `artifacts/advent-calendar-prototype` | Vite + React UI ("Day by Day"). Everything is hard-coded in `src/App.tsx`: the tutorial calendar, the shared calendars, the days and the draft. No API calls, no persistence. |
+| `artifacts/advent-calendar-prototype` | Vite + React UI ("Day by Day"). Uses generated API hooks for Replit sign-in state, owned calendar listing, draft creation, owner detail/delete, and public share views. The guide and sample first-day preview are local example content. |
 | `artifacts/mockup-sandbox` | Design canvas mockups (SignIn, Dashboard, Generator, CalendarGuide). Reference only, not shipped. |
 | `artifacts/api-server` | Express 5 server: health, Replit Auth, `/me`, calendar CRUD and publish, public shared view. Rules in `src/lib/rules.ts`. Reads `PORT` (artifact `localPort` 8080) and requires `DATABASE_URL` and `SESSION_SECRET` at startup. |
-| `lib/db` | Drizzle + `pg` wired to `DATABASE_URL`. Phase 1 tables are defined in `src/schema/`. |
+| `lib/db` | Drizzle + `pg` wired to `DATABASE_URL`. Phase 1 tables are defined in `src/schema/` and applied to the development database. |
 | `lib/api-spec` | `openapi.yaml` covers the Phase 1 API; Orval generates `lib/api-zod` and `lib/api-client-react`. |
 | `scripts/post-merge.sh` | Runs `pnpm install` and `pnpm --filter db push` after every merge. **This fails if no database is provisioned**, because `drizzle.config.ts` throws without `DATABASE_URL`. |
-| Auth | Replit Auth in the API. The prototype's sign-in is still a demo and is not wired up yet. |
-| AI | None. Generation is simulated with local sample text. |
+| Auth | Replit Auth in the API; the UI links to `/api/login`. OAuth callback and signed-in UI still need end-to-end verification. |
+| AI | No runtime generation yet. The creator's sample preview is local content; AI work remains Phase 3. |
 | Image storage | None. |
 
 ## 2. Replit setup (do this first)

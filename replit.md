@@ -28,7 +28,7 @@ Users create a 24-day learning calendar with AI-generated daily activities and t
 
 ## Where things live
 
-- `artifacts/advent-calendar-prototype` — the web app (currently hard-coded demo data in `src/App.tsx`)
+- `artifacts/advent-calendar-prototype` — the web app; account and calendar screens use generated API hooks, while the guide/sample preview is local content
 - `artifacts/api-server` — Express API, routes in `src/routes/`; product rules in `src/lib/rules.ts`; Replit Auth in `src/lib/auth.ts`
 - `artifacts/mockup-sandbox` — design mockups, reference only
 - `lib/db/src/schema/` — DB schema source of truth (one file per table)
@@ -45,7 +45,7 @@ Users create a 24-day learning calendar with AI-generated daily activities and t
 
 ## Product
 
-_Prototype only so far: demo login, calendar collection, tutorial calendar, local creator flow. See the design doc for the target product._
+_Phase 1 UI: Replit sign-in, account/calendar reads, draft creation, owner detail/delete, and public share links use the API and PostgreSQL. Manual day editing and AI generation remain future phases. See the design and implementation docs for the target product._
 
 ## User preferences
 

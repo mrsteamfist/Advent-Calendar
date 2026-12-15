@@ -1,5 +1,5 @@
-import { type ReactNode, useState } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type ReactNode, useEffect, useState } from 'react';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -9,6 +9,22 @@ import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, CircleHelp, Clock3,
   Gift, LockKeyhole, Sparkles, Users, WandSparkles, Leaf, ShieldCheck,
 } from 'lucide-react';
+import {
+  getGetMeQueryKey,
+  getListCalendarsQueryKey,
+  useCreateCalendar,
+  useDeleteCalendar,
+  useGetCalendar,
+  useGetMe,
+  useGetSharedCalendar,
+  useListCalendars,
+} from '@workspace/api-client-react';
+import type {
+  CalendarDetail as ApiCalendarDetail,
+  CalendarSummary,
+  CalendarType as ApiCalendarType,
+  CurrentUser,
+} from '@workspace/api-client-react';
 import {
   Link,
   Route,
@@ -20,28 +36,20 @@ import {
 
 const queryClient = new QueryClient();
 
-type Calendar = {
-  id: string; title: string; goal: string; type: string; theme: string;
-  ownership: 'owned' | 'shared'; progress: number;
-};
-type CalendarDay = {
-  dayNumber: number; state: 'complete' | 'available' | 'locked';
+type TutorialDay = {
+  dayNumber: number; state: 'complete' | 'available' | 'locked' | 'empty';
   title: string; body: string; image?: string;
 };
 type CalendarDraft = {
-  goal: string; type: ActivityKind; typeDetail: string; artMode: 'coloring' | 'image';
+  title: string; goal: string; type: ActivityKind; typeDetail: string; artMode: 'coloring' | 'image';
   progressiveDifficulty: boolean; theme: string;
 };
 type ActivityKind = 'Art' | 'Build' | 'Prompt' | 'Recipe' | 'Quiz' | 'Challenge' | 'Mini-lesson';
 type SampleKey = 'gentle' | 'curious' | 'focused';
 type Sample = { label: string; title: string; body: string; extra?: string };
 
-const tutorialCalendar: Calendar = {
-  id: 'advent-calendar-creator', title: 'Advent Calendar Creator',
-  goal: 'Learn the little steps behind a meaningful 24-day learning ritual.',
-  type: 'Mini-lesson', theme: 'Pine & paper', ownership: 'owned', progress: 2,
-};
-const days: CalendarDay[] = [
+const tutorialCalendarId = 'advent-calendar-creator';
+const days: TutorialDay[] = [
   { dayNumber: 1, state: 'complete', title: 'Choose one thing to learn', body: 'A good calendar begins with a goal that feels clear and personal. Think of something you have been curious about, then name it in a few words.' },
   { dayNumber: 2, state: 'complete', title: 'Make it delightfully small', body: 'Twenty-four days works best when each day feels easy to begin. A tiny lesson, a short practice, or one useful idea is plenty.' },
   { dayNumber: 3, state: 'available', title: 'Start with one small promise', body: 'Your calendar turns a learning goal into a gentle daily ritual. Each day offers one little step, so you can build momentum without making a big plan.' },
@@ -56,13 +64,63 @@ const lessons: Record<number, { title: string; body: string; prompt: string }> =
   2: { title: 'Make it delightfully small', body: days[1].body, prompt: 'Keep each day light enough to fit into real life.' },
   3: { title: 'Start with one small promise', body: days[2].body, prompt: 'Today: write down one thing you hope to learn this season.' },
 };
-const sharedCalendars = [
-  { title: 'Tiny Italian, Every Morning', subject: 'Italian · 24 small lessons', author: 'Mara Bellini', initials: 'MB', progress: 9, note: 'A little language before the kettle boils.' },
-  { title: 'Draw a Winter Bird', subject: 'Sketching · 24 prompts', author: 'Theo Park', initials: 'TP', progress: 14, note: 'One loose, lovely sketch each day.' },
-  { title: 'The Art of Better Bread', subject: 'Baking · 24 tiny practices', author: 'June Holloway', initials: 'JH', progress: 5, note: 'From first fold to a proper crust.' },
-];
 
-function Header({ active }: { active?: 'dashboard' | 'create' }) {
+const apiCalendarTypes: Record<ActivityKind, ApiCalendarType> = {
+  Art: 'art',
+  Build: 'build',
+  Prompt: 'prompt',
+  Recipe: 'recipe',
+  Quiz: 'quiz',
+  Challenge: 'challenge',
+  'Mini-lesson': 'mini_lesson',
+};
+
+function signInHref(returnTo: string) {
+  return `/api/login?returnTo=${encodeURIComponent(returnTo)}`;
+}
+
+function getErrorStatus(error: unknown): number | undefined {
+  if (error && typeof error === 'object' && 'status' in error) {
+    const status = (error as { status?: unknown }).status;
+    return typeof status === 'number' ? status : undefined;
+  }
+  return undefined;
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error && typeof error === 'object' && 'data' in error) {
+    const data = (error as { data?: { message?: unknown } }).data;
+    if (typeof data?.message === 'string') return data.message;
+  }
+  return fallback;
+}
+
+function calendarTypeLabel(type: ApiCalendarType): string {
+  return type === 'mini_lesson'
+    ? 'Mini-lesson'
+    : type.charAt(0).toUpperCase() + type.slice(1);
+}
+
+function hasDayContent(day: ApiCalendarDetail['days'][number]): boolean {
+  return Boolean(day.title?.trim() || day.body?.trim() || day.imageKey || Object.keys(day.content ?? {}).length);
+}
+
+function LoadingPage({ message = 'Loading your calendars…' }: { message?: string }) {
+  return <main className="page"><div className="empty-state" role="status">{message}</div></main>;
+}
+
+function SignInRequired({ returnTo }: { returnTo: string }) {
+  return <main className="page">
+    <section className="empty-state">
+      <p className="eyebrow">Your calendars are private</p>
+      <h1 className="display" style={{ fontSize: 34 }}>Sign in to continue.</h1>
+      <p className="body-copy">Use your Replit account to open this page and manage your calendars.</p>
+      <a className="btn" href={signInHref(returnTo)} data-testid="link-sign-in-required">Sign in with Replit <ArrowRight size={15} /></a>
+    </section>
+  </main>;
+}
+
+function Header({ active, user }: { active?: 'dashboard' | 'create'; user?: CurrentUser }) {
   return <header className="topbar">
     <Link className="brand" href="/dashboard" data-testid="link-brand">
       <span className="brand-mark">24</span><span className="brand-name">Day by Day</span>
@@ -70,23 +128,29 @@ function Header({ active }: { active?: 'dashboard' | 'create' }) {
     <nav className="nav" aria-label="Main navigation">
       <Link href="/dashboard" aria-current={active === 'dashboard' ? 'page' : undefined} data-testid="link-calendars">My calendars</Link>
       <Link href="/create" aria-current={active === 'create' ? 'page' : undefined} data-testid="link-create">Create</Link>
-      <Link className="profile" href="/dashboard" aria-label="Demo profile" data-testid="link-demo-profile">D</Link>
+      {user
+        ? <a className="profile" href="/api/logout" aria-label={`Sign out${user.displayName ? ` ${user.displayName}` : ''}`} data-testid="link-sign-out">{user.displayName?.trim().charAt(0).toUpperCase() || 'U'}</a>
+        : <a href={signInHref('/dashboard')} data-testid="link-sign-in">Sign in</a>}
     </nav>
   </header>;
 }
 
-function Shell({ children, active }: { children: ReactNode; active?: 'dashboard' | 'create' }) {
-  return <div className="daybyday"><Header active={active} />{children}</div>;
+function Shell({ children, active, user }: { children: ReactNode; active?: 'dashboard' | 'create'; user?: CurrentUser }) {
+  return <div className="daybyday"><Header active={active} user={user} />{children}</div>;
 }
 
 function SignIn() {
   const [, setLocation] = useLocation();
+  const account = useGetMe({ query: { retry: false, refetchOnWindowFocus: false } });
+  useEffect(() => {
+    if (account.data) setLocation('/dashboard');
+  }, [account.data, setLocation]);
   return <div className="daybyday">
     <header className="topbar">
       <Link className="brand" href="/" data-testid="link-brand">
         <span className="brand-mark">24</span><span className="brand-name">Day by Day</span>
       </Link>
-      <Link className="nav" href="/dashboard" data-testid="link-preview-dashboard">Preview dashboard <ArrowRight size={14} /></Link>
+      <a className="nav" href={signInHref('/dashboard')} data-testid="link-sign-in-top">Sign in <ArrowRight size={14} /></a>
     </header>
     <main className="page signin">
       <section className="signin-art">
@@ -104,13 +168,15 @@ function SignIn() {
         <div className="signin-footer"><span className="initials">M</span><span>Made for curious minds and slow mornings</span></div>
       </section>
       <section className="signin-form">
-        <span className="demo-note"><ShieldCheck size={13} /> DEMO ENTRY · NO ACCOUNT</span>
+        <span className="demo-note"><ShieldCheck size={13} /> REPLIT ACCOUNT</span>
         <h2>Your next day<br />is waiting.</h2>
-        <p className="body-copy">This prototype has no real sign-in. Continue to explore the sample calendars without entering personal details.</p>
-        <button className="btn signin-submit" type="button" onClick={() => setLocation('/dashboard')} data-testid="button-demo-continue">
-          Continue to the demo <ArrowRight size={16} />
-        </button>
-        <p className="small-muted" style={{ marginTop: 15 }}>No email or password is requested, stored, or sent.</p>
+        <p className="body-copy">Sign in with Replit to see your calendars and save a new draft. Day by Day never asks for your Replit password.</p>
+        {account.isLoading && <p className="small-muted" role="status">Checking your sign-in…</p>}
+        {account.isError && getErrorStatus(account.error) !== 401 && <p className="form-error" role="alert">{getErrorMessage(account.error, 'Sign-in is temporarily unavailable. Try again in a moment.')}</p>}
+        <a className="btn signin-submit" href={signInHref('/dashboard')} data-testid="button-replit-sign-in">
+          Sign in with Replit <ArrowRight size={16} />
+        </a>
+        <p className="small-muted" style={{ marginTop: 15 }}>Your account identity is stored securely by the app backend.</p>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 34, color: '#92978b', fontSize: 10 }}>
           <span style={{ height: 1, background: '#e4dccd', flex: 1 }} />One small step at a time<span style={{ height: 1, background: '#e4dccd', flex: 1 }} />
         </div>
@@ -120,57 +186,63 @@ function SignIn() {
 }
 
 function Dashboard() {
-  return <Shell active="dashboard"><main className="page">
+  const account = useGetMe({ query: { retry: false } });
+  const calendars = useListCalendars({ query: { enabled: Boolean(account.data), retry: false } });
+  if (account.isLoading || (account.data && calendars.isLoading)) return <div className="daybyday"><Header user={account.data} /><LoadingPage /></div>;
+  if (account.isError && getErrorStatus(account.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo="/dashboard" /></div>;
+  if (!account.data) return <div className="daybyday"><Header /><SignInRequired returnTo="/dashboard" /></div>;
+  if (calendars.isError && getErrorStatus(calendars.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo="/dashboard" /></div>;
+  if (calendars.isError) return <Shell active="dashboard" user={account.data}><main className="page"><div className="empty-state" role="alert">{getErrorMessage(calendars.error, 'Your calendars could not be loaded. Refresh to try again.')}</div></main></Shell>;
+  const calendarList = calendars.data ?? [];
+  return <Shell active="dashboard" user={account.data}><main className="page">
     <section className="welcome">
       <div className="welcome-copy">
         <p className="eyebrow">Your little corner of the season</p>
-        <h1 className="display">Make room for a little wonder.</h1>
-        <p className="body-copy">A good habit grows one small day at a time. Pick up where you left off, or borrow a little inspiration from someone you know.</p>
+        <h1 className="display">Welcome{account.data.displayName ? `, ${account.data.displayName.split(' ')[0]}` : ''}.</h1>
+        <p className="body-copy">Build a gentle daily ritual around something you want to learn, practice, or make.</p>
         <Link href="/create" className="btn" data-testid="button-create-calendar"><Sparkles size={16} /> Make a calendar <ArrowRight size={15} /></Link>
       </div>
       <div className="welcome-art" aria-hidden="true"><div className="art-sun" /><div className="branch" /><div className="ticket"><small>A SMALL THING, DAILY</small><strong>24</strong><small>DAYS TO GROW</small></div></div>
     </section>
     <section className="owned-section" aria-labelledby="owned-heading">
-      <div className="section-head"><div><p className="eyebrow">Made by you</p><h2 id="owned-heading">Your calendars</h2></div><span className="count-pill">1 calendar</span></div>
-      <Link href="/calendar/advent-calendar-creator" className="owned-card" data-testid="card-owned-tutorial">
-        <div className="owned-visual"><div className="owned-paper"><em>A DAY BY DAY GUIDE</em><strong>The Advent<br />Calendar Creator</strong><span>24 days to make it yours</span></div><span className="yours">YOUR STARTING POINT</span></div>
-        <div className="owned-info">
-          <span className="tagline">YOUR STARTING POINT</span><h3>Advent Calendar Creator</h3>
-          <p>Learn the little steps behind a meaningful 24-day learning ritual.</p>
-          <div className="owned-meta"><span><BookOpen size={14} /> Tutorial calendar</span><span><Clock3 size={14} /> About 5 min a day</span><span><span style={{ width: 6, height: 6, borderRadius: '50%', background: '#86a16d' }} /> Ready when you are</span></div>
-        </div>
-      </Link>
+      <div className="section-head"><div><p className="eyebrow">Made by you</p><h2 id="owned-heading">Your calendars</h2></div><span className="count-pill">{calendarList.length} {calendarList.length === 1 ? 'calendar' : 'calendars'}</span></div>
+      {calendarList.length > 0 ? <div className="calendar-list">{calendarList.map((calendar: CalendarSummary) => <div className="calendar-list-item" key={calendar.id}>
+        <Link href={`/calendar/${calendar.id}`} className="owned-card" data-testid={`card-calendar-${calendar.id}`}>
+          <div className="owned-visual"><div className="owned-paper"><em>{calendar.status === 'published' ? 'SHARED CALENDAR' : 'CALENDAR DRAFT'}</em><strong>{calendar.title}</strong><span>24 little steps</span></div><span className="yours">{calendar.status.toUpperCase()}</span></div>
+          <div className="owned-info">
+            <span className="tagline">{calendarTypeLabel(calendar.type)} · {calendar.theme.name}</span><h3>{calendar.title}</h3>
+            <p>{calendar.goal}</p>
+            <div className="owned-meta"><span><BookOpen size={14} /> 24 days</span><span><Clock3 size={14} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : 'Draft'}</span><span>{calendar.status === 'published' ? 'Published' : 'Not published'}</span></div>
+          </div>
+        </Link>
+        {calendar.shareToken && <a className="text-link calendar-share-link" href={`/share/${calendar.shareToken}`} data-testid={`link-share-${calendar.id}`}>Open public share page <ArrowRight size={14} /></a>}
+      </div>)}</div> : <div className="empty-state"><strong>No calendars yet.</strong><br />Create your first 24-day calendar. It will be saved to your account.</div>}
     </section>
     <section className="shared-section" aria-labelledby="shared-heading">
-      <div className="section-head"><div><p className="eyebrow">A little kindness, passed along</p><h2 id="shared-heading">Shared with you</h2><p className="section-intro">Three tiny journeys someone thought you might like.</p></div><span className="shared-count"><Users size={14} /> 3 shared</span></div>
-      <div className="shared-grid">{sharedCalendars.map((calendar, index) => <Link key={calendar.title} href="/calendar/advent-calendar-creator" className="shared-card" data-testid={`card-shared-${index + 1}`}>
-        <div className="shared-card-top"><span className="mini-calendar"><small>DAY</small><strong>24</strong></span><span style={{ color: '#7d8778', fontSize: 9, fontWeight: 750 }}>{calendar.progress} of 24 opened</span></div>
-        <h3>{calendar.title}</h3><p className="subject">{calendar.subject}</p><p className="note">{calendar.note}</p>
-        <div className="progress-track"><span style={{ width: `${calendar.progress / 24 * 100}%` }} /></div>
-        <div className="share-footer"><span className="share-avatar">{calendar.initials}</span>Shared by {calendar.author}<ChevronRight size={15} style={{ marginLeft: 'auto' }} /></div>
-      </Link>)}</div>
-      <Link className="text-link" href="/calendar/advent-calendar-creator">See what’s inside a calendar <ArrowRight size={14} /></Link>
+      <div className="section-head"><div><p className="eyebrow">A little kindness, passed along</p><h2 id="shared-heading">Shared with you</h2><p className="section-intro">Shared calendars open from their link. Saving them to this list is planned for a later phase.</p></div><span className="shared-count"><Users size={14} /> Link access</span></div>
+      <div className="empty-state">When someone shares a calendar link, open it to view the same published calendar they created.</div>
     </section>
-    <aside className="bottom-note"><span className="mini-calendar"><strong>24</strong></span><span><strong>No catching up required.</strong> These calendars are made for your own pace.</span></aside>
+    <aside className="bottom-note"><span className="mini-calendar"><strong>24</strong></span><span><strong>New to Day by Day?</strong> <Link href="/guide" className="text-link">Read the calendar guide <ArrowRight size={14} /></Link></span></aside>
   </main></Shell>;
 }
 
-function DayTile({ day, onOpen }: { day: CalendarDay; onOpen: () => void }) {
+function DayTile({ day, onOpen }: { day: TutorialDay; onOpen: () => void }) {
   const isComplete = day.state === 'complete';
   const isAvailable = day.state === 'available';
-  return <button type="button" className={`day-tile ${isComplete ? 'complete' : isAvailable ? 'available' : ''}`} disabled={day.state === 'locked'} onClick={onOpen} aria-label={`Day ${day.dayNumber}, ${day.state}`} title={day.state === 'locked' ? 'This day is not available yet' : day.title} data-testid={`button-day-${day.dayNumber}`}>
-    <span className="day-num">{String(day.dayNumber).padStart(2, '0')}{isComplete ? <Check size={15} /> : isAvailable ? <Sparkles size={14} /> : <LockKeyhole size={12} />}</span>
-    <span className="day-status">{isComplete ? 'Opened' : isAvailable ? 'Open today' : 'Soon'}</span>
+  const isEmpty = day.state === 'empty';
+  const isDisabled = day.state === 'locked' || isEmpty;
+  return <button type="button" className={`day-tile ${isComplete ? 'complete' : isAvailable ? 'available' : isEmpty ? 'empty' : ''}`} disabled={isDisabled} onClick={onOpen} aria-label={`Day ${day.dayNumber}, ${day.state}`} title={isDisabled ? (isEmpty ? 'No content has been added to this day' : 'This day is not available yet') : day.title} data-testid={`button-day-${day.dayNumber}`}>
+    <span className="day-num">{String(day.dayNumber).padStart(2, '0')}{isComplete ? <Check size={15} /> : isAvailable ? <Sparkles size={14} /> : isEmpty ? <CircleHelp size={12} /> : <LockKeyhole size={12} />}</span>
+    <span className="day-status">{isComplete ? 'Opened' : isAvailable ? 'Open today' : isEmpty ? 'Empty' : 'Soon'}</span>
   </button>;
 }
 
-function CalendarPage() {
+function TutorialCalendarPage() {
   const [, setLocation] = useLocation();
-  const params = useParams<{ calendarId: string }>();
   const [selectedDay, setSelectedDay] = useState(3);
   const lesson = lessons[selectedDay] ?? lessons[3];
-  const openDay = (day: CalendarDay) => {
-    if (day.state !== 'locked') setLocation(`/calendar/${params.calendarId || tutorialCalendar.id}/day/${day.dayNumber}`);
+  const openDay = (day: TutorialDay) => {
+    if (day.state !== 'locked') setLocation(`/guide/day/${day.dayNumber}`);
   };
   return <Shell><main className="page">
     <Link href="/dashboard" className="guide-back" data-testid="link-back-dashboard"><ArrowLeft size={15} /> Back to my calendars</Link>
@@ -200,8 +272,8 @@ function CalendarPage() {
   </main></Shell>;
 }
 
-function DayEntry() {
-  const params = useParams<{ calendarId: string; dayNumber: string }>();
+function TutorialDayEntry() {
+  const params = useParams<{ dayNumber: string }>();
   const [, setLocation] = useLocation();
   const dayNumber = Number(params.dayNumber);
   const lesson = lessons[dayNumber];
@@ -216,9 +288,185 @@ function DayEntry() {
       <div className="entry-prompt">{lesson.prompt}</div>
       <div className="entry-foot"><Sparkles size={15} />One small step is enough. There’s no need to catch up.</div>
       <div className="entry-actions">
-        <Link href={`/calendar/${params.calendarId || tutorialCalendar.id}`} className="btn soft" data-testid="link-return-calendar"><ArrowLeft size={15} /> Return to calendar</Link>
-        {dayNumber < 3 ? <button type="button" className="btn" onClick={() => setLocation(`/calendar/${params.calendarId || tutorialCalendar.id}/day/${dayNumber + 1}`)} data-testid="button-next-day">Next open day <ArrowRight size={15} /></button> : <Link href="/create" className="btn" data-testid="link-make-calendar">Make your own calendar <ArrowRight size={15} /></Link>}
+        <Link href="/guide" className="btn soft" data-testid="link-return-calendar"><ArrowLeft size={15} /> Return to calendar</Link>
+        {dayNumber < 3 ? <button type="button" className="btn" onClick={() => setLocation(`/guide/day/${dayNumber + 1}`)} data-testid="button-next-day">Next open day <ArrowRight size={15} /></button> : <Link href="/create" className="btn" data-testid="link-make-calendar">Make your own calendar <ArrowRight size={15} /></Link>}
       </div>
+    </div></article>
+  </main></div>;
+}
+
+function CalendarPage() {
+  const params = useParams<{ calendarId: string }>();
+  const account = useGetMe({ query: { retry: false } });
+  const calendarQuery = useGetCalendar(params.calendarId, {
+    query: { enabled: Boolean(account.data), retry: false },
+  });
+  const queryClient = useQueryClient();
+  const [, setLocation] = useLocation();
+  const [deleteError, setDeleteError] = useState('');
+  const deleteCalendar = useDeleteCalendar();
+
+  if (account.isLoading) return <div className="daybyday"><Header /><LoadingPage /></div>;
+  if (account.isError && getErrorStatus(account.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo={`/calendar/${params.calendarId}`} /></div>;
+  if (!account.data) return <div className="daybyday"><Header /><SignInRequired returnTo={`/calendar/${params.calendarId}`} /></div>;
+  if (calendarQuery.isLoading) return <Shell user={account.data}><LoadingPage message="Opening your calendar…" /></Shell>;
+  if (calendarQuery.isError && getErrorStatus(calendarQuery.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo={`/calendar/${params.calendarId}`} /></div>;
+  if (!calendarQuery.data) return <Shell user={account.data}><main className="page"><div className="empty-state" role="alert">{getErrorMessage(calendarQuery.error, 'This calendar could not be found.')}</div></main></Shell>;
+
+  const calendar = calendarQuery.data;
+  const contentDays = calendar.days.filter(hasDayContent).length;
+  const tileDays: TutorialDay[] = Array.from({ length: 24 }, (_, index) => {
+    const dayNumber = index + 1;
+    const day = calendar.days.find((candidate) => candidate.dayNumber === dayNumber);
+    const hasContent = day ? hasDayContent(day) : false;
+    const canOpen = calendar.status === 'draft'
+      ? hasContent
+      : dayNumber <= calendar.unlockedDays && hasContent;
+    return {
+      dayNumber,
+      state: calendar.status === 'draft' && !hasContent
+        ? 'empty'
+        : canOpen ? 'available' : 'locked',
+      title: day?.title ?? `Day ${dayNumber}`,
+      body: day?.body ?? '',
+    };
+  });
+  const deleteThisCalendar = () => {
+    if (!window.confirm(`Delete “${calendar.title}”? This removes it from your account and immediately revokes its shared link.`)) return;
+    deleteCalendar.mutate({ calendarId: calendar.id }, {
+      onSuccess: async () => {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() }),
+        ]);
+        setLocation('/dashboard');
+      },
+      onError: (error) => setDeleteError(getErrorMessage(error, 'The calendar could not be deleted. Try again.')),
+    });
+  };
+
+  return <Shell user={account.data}><main className="page">
+    <Link href="/dashboard" className="guide-back" data-testid="link-back-dashboard"><ArrowLeft size={15} /> Back to my calendars</Link>
+    <div className="calendar-detail-heading">
+      <div>
+        <p className="eyebrow">{calendarTypeLabel(calendar.type)} · {calendar.status}</p>
+        <h1 className="display guide-title">{calendar.title}</h1>
+        <p className="body-copy">{calendar.goal}</p>
+        <p className="small-muted" style={{ textAlign: 'left' }}>Theme: {calendar.theme.name} · {contentDays} of 24 days have content</p>
+      </div>
+      <button type="button" className="btn soft" onClick={deleteThisCalendar} disabled={deleteCalendar.isPending} data-testid="button-delete-calendar">
+        {deleteCalendar.isPending ? 'Deleting…' : 'Delete calendar'}
+      </button>
+    </div>
+    {deleteError && <div className="form-error" role="alert">{deleteError}</div>}
+    {calendar.status === 'published' && calendar.shareToken && <div className="note-box">
+      <ShieldCheck size={16} style={{ flex: 'none', color: '#6f8b6c' }} />
+      <span><strong>Your calendar is published.</strong> <a href={`/share/${calendar.shareToken}`} className="text-link" data-testid="link-open-share">Open its public link <ArrowRight size={14} /></a></span>
+    </div>}
+    {contentDays === 0 && <div className="empty-state draft-empty"><strong>This draft is saved to your account.</strong><br />It has 24 day slots ready. Manual day editing and AI generation are part of the next implementation phase.</div>}
+    <section className="calendar-board" aria-label="24-day Advent calendar">
+        <div className="board-head"><div><span className="board-kicker">Your calendar</span><strong>One small step at a time</strong></div><span className="opened-pill"><Clock3 size={13} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : 'Draft'}</span></div>
+        <div className="days-grid">{tileDays.map((day) => <DayTile key={day.dayNumber} day={day} onOpen={() => {
+          if (day.state !== 'locked') setLocation(`/calendar/${calendar.id}/day/${day.dayNumber}`);
+        }} />)}</div>
+        <div className="board-foot"><span>{calendar.status === 'published' ? `Day 1: ${calendar.startDate ?? 'not set'}` : 'Draft content is visible only to you.'}</span><strong>{calendar.timeZone}</strong></div>
+      </section>
+  </main></Shell>;
+}
+
+function CalendarDayEntry() {
+  const params = useParams<{ calendarId: string; dayNumber: string }>();
+  const dayNumber = Number(params.dayNumber);
+  const account = useGetMe({ query: { retry: false } });
+  const calendarQuery = useGetCalendar(params.calendarId, {
+    query: { enabled: Boolean(account.data), retry: false },
+  });
+  if (account.isLoading) return <div className="daybyday"><Header /><LoadingPage /></div>;
+  if (account.isError && getErrorStatus(account.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo={`/calendar/${params.calendarId}/day/${params.dayNumber}`} /></div>;
+  if (!account.data) return <div className="daybyday"><Header /><SignInRequired returnTo={`/calendar/${params.calendarId}/day/${params.dayNumber}`} /></div>;
+  if (calendarQuery.isLoading) return <Shell user={account.data}><LoadingPage message="Opening this day…" /></Shell>;
+  if (calendarQuery.isError && getErrorStatus(calendarQuery.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo={`/calendar/${params.calendarId}/day/${params.dayNumber}`} /></div>;
+  if (!calendarQuery.data) return <Shell user={account.data}><main className="page"><div className="empty-state" role="alert">{getErrorMessage(calendarQuery.error, 'This calendar could not be found.')}</div></main></Shell>;
+
+  const calendar = calendarQuery.data;
+  const day = calendar.days.find((candidate) => candidate.dayNumber === dayNumber);
+  if (!day || dayNumber < 1 || dayNumber > 24) return <NotFound />;
+  const locked = calendar.status === 'published' && dayNumber > calendar.unlockedDays;
+  if (locked) return <Shell user={account.data}><main className="page"><div className="empty-state"><strong>This day is not open yet.</strong><br />It will open according to the calendar’s shared schedule.</div></main></Shell>;
+
+  return <div className="daybyday"><Header user={account.data} /><main className="day-screen">
+    <article className="day-entry"><div className="day-entry-inner">
+      <div className="day-entry-top"><span>{calendar.title}</span><span>DAY {String(dayNumber).padStart(2, '0')} / 24</span></div>
+      <div className="day-entry-number">{String(dayNumber).padStart(2, '0')}</div>
+      <p className="eyebrow">A small step, just for today</p>
+      <h1>{day.title || `Day ${dayNumber}`}</h1>
+      {day.body ? <p className="body-copy">{day.body}</p> : <p className="body-copy">This day has not been written yet.</p>}
+      {day.imageKey && <p className="small-muted" style={{ textAlign: 'left' }}>Image reference: {day.imageKey}</p>}
+      <div className="entry-actions">
+        <Link href={`/calendar/${calendar.id}`} className="btn soft" data-testid="link-return-calendar"><ArrowLeft size={15} /> Return to calendar</Link>
+        {dayNumber < 24 && <Link href={`/calendar/${calendar.id}/day/${dayNumber + 1}`} className="btn" data-testid="link-next-day">Next day <ArrowRight size={15} /></Link>}
+      </div>
+    </div></article>
+  </main></div>;
+}
+
+function SharedCalendarPage() {
+  const params = useParams<{ shareToken: string }>();
+  const [, setLocation] = useLocation();
+  const sharedQuery = useGetSharedCalendar(params.shareToken, { query: { retry: false } });
+  const [selectedDay, setSelectedDay] = useState(1);
+  if (sharedQuery.isLoading) return <div className="daybyday"><Header /><LoadingPage message="Opening the shared calendar…" /></div>;
+  if (!sharedQuery.data) return <div className="daybyday"><Header /><main className="page"><div className="empty-state" role="alert">{getErrorMessage(sharedQuery.error, 'This shared calendar could not be found.')}</div></main></div>;
+  const calendar = sharedQuery.data;
+  const tileDays: TutorialDay[] = calendar.days.map((day) => ({
+    dayNumber: day.dayNumber,
+    state: day.state === 'open' ? 'available' : 'locked',
+    title: day.title ?? `Day ${day.dayNumber}`,
+    body: day.body ?? '',
+  }));
+  const selected = calendar.days.find((day) => day.dayNumber === selectedDay);
+  return <Shell><main className="page">
+    <p className="eyebrow">A calendar shared with you</p>
+    <h1 className="display guide-title">{calendar.title}</h1>
+    <p className="body-copy">{calendar.goal}</p>
+    <div className="guide-legend"><span><i className="legend-dot available" /> Available today</span><span><i className="legend-dot locked" /> Opens soon</span></div>
+    <div className="guide-grid">
+      <section className="calendar-board" aria-label="24-day shared Advent calendar">
+        <div className="board-head"><div><span className="board-kicker">{calendar.theme.name}</span><strong>One shared calendar, same for everyone</strong></div><span className="opened-pill"><Clock3 size={13} /> {calendar.unlockedDays} open</span></div>
+        <div className="days-grid">{tileDays.map((day) => <DayTile key={day.dayNumber} day={day} onOpen={() => {
+          if (day.state !== 'locked') {
+            setSelectedDay(day.dayNumber);
+            setLocation(`/share/${params.shareToken}/day/${day.dayNumber}`);
+          }
+        }} />)}</div>
+        <div className="board-foot"><span>Day 1: {calendar.startDate}</span><strong>{calendar.timeZone}</strong></div>
+      </section>
+      <aside className="lesson-card">
+        <div className="lesson-card-head"><div className="lesson-meta"><span>DAY {String(selectedDay).padStart(2, '0')}</span><span>{selected?.state === 'open' ? 'AVAILABLE' : 'LOCKED'}</span></div><h2>{selected?.title ?? 'A day is waiting'}</h2><p>{selected?.state === 'open' ? (selected.body || 'This day has no text entry.') : 'This day will open on its shared schedule.'}</p></div>
+      </aside>
+    </div>
+    <p className="small-muted" style={{ textAlign: 'left' }}>This page is public. Locked-day content is not sent to the browser.</p>
+  </main></Shell>;
+}
+
+function SharedDayEntry() {
+  const params = useParams<{ shareToken: string; dayNumber: string }>();
+  const dayNumber = Number(params.dayNumber);
+  const sharedQuery = useGetSharedCalendar(params.shareToken, { query: { retry: false } });
+  if (sharedQuery.isLoading) return <div className="daybyday"><Header /><LoadingPage message="Opening this day…" /></div>;
+  if (!sharedQuery.data) return <div className="daybyday"><Header /><main className="page"><div className="empty-state" role="alert">{getErrorMessage(sharedQuery.error, 'This shared calendar could not be found.')}</div></main></div>;
+  const calendar = sharedQuery.data;
+  const day = calendar.days.find((candidate) => candidate.dayNumber === dayNumber);
+  if (!day || dayNumber < 1 || dayNumber > 24) return <NotFound />;
+  if (day.state === 'locked') return <div className="daybyday"><Header /><main className="page"><div className="empty-state"><strong>This day is not open yet.</strong><br />The shared calendar will reveal it on the same date for everyone.</div></main></div>;
+  return <div className="daybyday"><Header /><main className="day-screen">
+    <article className="day-entry"><div className="day-entry-inner">
+      <div className="day-entry-top"><span>{calendar.title}</span><span>DAY {String(dayNumber).padStart(2, '0')} / 24</span></div>
+      <div className="day-entry-number">{String(dayNumber).padStart(2, '0')}</div>
+      <p className="eyebrow">A small step, just for today</p>
+      <h1>{day.title || `Day ${dayNumber}`}</h1>
+      <p className="body-copy">{day.body || 'This day has no text entry.'}</p>
+      <div className="entry-actions"><Link href={`/share/${params.shareToken}`} className="btn soft"><ArrowLeft size={15} /> Return to calendar</Link></div>
     </div></article>
   </main></div>;
 }
@@ -265,8 +513,12 @@ const typeIcons: Record<ActivityKind, string> = { Art: 'ART', Build: 'BUILD', Pr
 
 function Generator() {
   const [, setLocation] = useLocation();
+  const account = useGetMe({ query: { retry: false } });
+  const queryClient = useQueryClient();
+  const createCalendar = useCreateCalendar();
+  const [submitError, setSubmitError] = useState('');
   const [draft, setDraft] = useState<CalendarDraft>({
-    goal: 'Make winter days feel a little cozier', type: 'Recipe', typeDetail: typeConfig.Recipe.detail,
+    title: 'A little winter ritual', goal: 'Make winter days feel a little cozier', type: 'Recipe', typeDetail: typeConfig.Recipe.detail,
     artMode: 'coloring', progressiveDifficulty: false, theme: themeChoices[0],
   });
   const [sample, setSample] = useState<SampleKey>('gentle');
@@ -276,15 +528,49 @@ function Generator() {
   const changeType = (type: ActivityKind) => { update('type', type); update('typeDetail', typeConfig[type].detail); setSample('gentle'); };
   const sampleKeys: SampleKey[] = ['gentle', 'curious', 'focused'];
   const sampleDescription = sample === 'gentle' ? 'A softer first step.' : sample === 'curious' ? 'A playful prompt to explore.' : 'A more involved entry.';
-  return <Shell active="create"><main className="page">
-    <div className="generator-intro"><div><p className="eyebrow">A small ritual, made for you</p><h1 className="display">Make room for a little wonder.</h1><p className="body-copy">Start with a goal, type, and theme. Explore how they shape a sample day. Nothing is generated or saved in this demo.</p></div><span className="demo-note"><ShieldCheck size={13} /> LOCAL PREVIEW ONLY</span></div>
+  const submit = async () => {
+    setSubmitError('');
+    if (!draft.title.trim() || !draft.goal.trim()) {
+      setSubmitError('Add a calendar title and goal before saving.');
+      return;
+    }
+    try {
+      const calendar = await createCalendar.mutateAsync({
+        data: {
+          title: draft.title.trim(),
+          goal: draft.goal.trim(),
+          type: apiCalendarTypes[draft.type],
+          typeDetail: draft.typeDetail.trim() || undefined,
+          ...(draft.type === 'Art' ? { artMode: draft.artMode } : {}),
+          progressiveDifficulty: draft.progressiveDifficulty,
+          theme: { name: draft.theme },
+        },
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() }),
+      ]);
+      setLocation(`/calendar/${calendar.id}`);
+    } catch (error) {
+      setSubmitError(getErrorMessage(error, 'The calendar could not be saved. Try again.'));
+    }
+  };
+
+  if (account.isLoading) return <div className="daybyday"><Header /><LoadingPage /></div>;
+  if (account.isError && getErrorStatus(account.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo="/create" /></div>;
+  if (!account.data) return <div className="daybyday"><Header /><SignInRequired returnTo="/create" /></div>;
+  return <Shell active="create" user={account.data}><main className="page">
+    <div className="generator-intro"><div><p className="eyebrow">A small ritual, made for you</p><h1 className="display">Make room for a little wonder.</h1><p className="body-copy">Set up a calendar draft. The first-day panel is an example preview; AI content generation will be added in a later phase.</p></div><span className="demo-note"><ShieldCheck size={13} /> SAVED TO YOUR ACCOUNT</span></div>
+    <label className="form-title" htmlFor="calendar-title">Calendar title</label>
+    <input id="calendar-title" className="text-field" maxLength={120} value={draft.title} onChange={event => update('title', event.target.value)} data-testid="input-calendar-title" />
+    <div className="divider" />
     <div className="generator-layout">
       <section className="form-panel">
         <div className="section-kicker"><span>First, the good part</span><span>01 / 03</span></div>
         <label className="form-title" htmlFor="goal">What should this calendar be about?</label>
         <p className="help">Describe the goal, theme, or idea you want to build around.</p>
-        <textarea id="goal" className="textarea-field" maxLength={240} rows={3} value={draft.goal} onChange={event => update('goal', event.target.value)} data-testid="input-calendar-goal" />
-        <div className="input-foot"><span>Specific is lovely, but not required.</span><span>{draft.goal.length} / 240</span></div>
+        <textarea id="goal" className="textarea-field" maxLength={2000} rows={3} value={draft.goal} onChange={event => update('goal', event.target.value)} data-testid="input-calendar-goal" />
+        <div className="input-foot"><span>Specific is lovely, but not required.</span><span>{draft.goal.length} / 2000</span></div>
         <div className="divider" />
         <div className="section-kicker"><span>Choose a calendar type</span><span>02 / 03</span></div>
         <label className="form-title" htmlFor="calendar-type">Type of calendar</label>
@@ -331,13 +617,25 @@ function Generator() {
         <section className="sample-card">
           <div className="sample-card-head"><div><span className="eyebrow">A few sample entries</span><h3>See how the day can change.</h3></div><WandSparkles size={18} /></div>
           <div className="sample-tabs" role="tablist" aria-label="Sample entries">{sampleKeys.map(key => <button key={key} type="button" role="tab" aria-selected={sample === key} className={sample === key ? 'active' : ''} onClick={() => setSample(key)} data-testid={`button-sample-${key}`}>{config.samples[key].label}</button>)}</div>
-          <div className="sample-explain"><Leaf size={14} style={{ flex: 'none', color: '#6f8b6c' }} /><span><strong>{sampleDescription}</strong> Your goal, type, and optional difficulty setting shape the sample. This is a local preview only; no AI generation or saved calendar.</span></div>
+          <div className="sample-explain"><Leaf size={14} style={{ flex: 'none', color: '#6f8b6c' }} /><span><strong>{sampleDescription}</strong> This is a local example only. Creating a draft saves its title, goal, type, and theme to your account; it does not generate day content.</span></div>
         </section>
       </aside>
     </div>
     <section className="rules"><div><p className="eyebrow">The promise of Day by Day</p><h2>Small enough to keep.</h2></div><div className="rule"><span className="rule-num">01</span><span><strong>Gentle by design.</strong><br />One small thing at a time.</span></div><div className="rule"><span className="rule-num">02</span><span><strong>Safe and thoughtful.</strong><br />No dangerous content.</span></div><div className="rule"><span className="rule-num">03</span><span><strong>One shared version.</strong><br />Published content is the same for everyone.</span></div></section>
-    <div className="generator-bottom"><p><LockKeyhole size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />Your answers stay in this page only.</p><button className="btn" type="button" onClick={() => setLocation('/calendar/advent-calendar-creator')} data-testid="button-preview-calendar">Preview the tutorial calendar <ArrowRight size={15} /></button></div>
-    <p className="disclaimer">This is a front-end prototype. Nothing is generated, created, or saved.</p>
+    <div className="generator-bottom">
+      <p><LockKeyhole size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />Your draft is saved to your account.</p>
+      <button className="btn" type="button" onClick={submit} disabled={createCalendar.isPending || !account.data.canCreateCalendar} data-testid="button-create-calendar-submit">
+        {createCalendar.isPending ? 'Saving draft…' : 'Save calendar draft'} <ArrowRight size={15} />
+      </button>
+    </div>
+    {!account.data.canCreateCalendar && <div className="form-error" role="status">
+      {account.data.createBlockedReason === 'free_calendar_limit'
+        ? 'Your free account already has an active calendar. Delete it before creating another.'
+        : account.data.createBlockedReason === 'generation_interval'
+          ? `Your next free calendar can be created${account.data.nextEligibleGenerationAt ? ` after ${new Date(account.data.nextEligibleGenerationAt).toLocaleDateString()}` : ' after the 25-day interval'}.`
+          : 'Your current plan has reached its calendar limit.'}
+    </div>}
+    {submitError && <div className="form-error" role="alert">{submitError}</div>}
   </main></Shell>;
 }
 
@@ -350,7 +648,11 @@ function Router() {
         <Route path="/" component={SignIn} />
         <Route path="/dashboard" component={Dashboard} />
         <Route path="/create" component={Generator} />
-        <Route path="/calendar/:calendarId/day/:dayNumber" component={DayEntry} />
+        <Route path="/guide/day/:dayNumber" component={TutorialDayEntry} />
+        <Route path="/guide" component={TutorialCalendarPage} />
+        <Route path="/share/:shareToken/day/:dayNumber" component={SharedDayEntry} />
+        <Route path="/share/:shareToken" component={SharedCalendarPage} />
+        <Route path="/calendar/:calendarId/day/:dayNumber" component={CalendarDayEntry} />
         <Route path="/calendar/:calendarId" component={CalendarPage} />
         <Route component={NotFound} />
       </Switch>
