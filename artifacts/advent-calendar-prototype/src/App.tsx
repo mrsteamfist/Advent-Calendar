@@ -230,10 +230,10 @@ function DayTile({ day, onOpen }: { day: TutorialDay; onOpen: () => void }) {
   const isComplete = day.state === 'complete';
   const isAvailable = day.state === 'available';
   const isEmpty = day.state === 'empty';
-  const isDisabled = day.state === 'locked' || isEmpty;
-  return <button type="button" className={`day-tile ${isComplete ? 'complete' : isAvailable ? 'available' : isEmpty ? 'empty' : ''}`} disabled={isDisabled} onClick={onOpen} aria-label={`Day ${day.dayNumber}, ${day.state}`} title={isDisabled ? (isEmpty ? 'No content has been added to this day' : 'This day is not available yet') : day.title} data-testid={`button-day-${day.dayNumber}`}>
+  const isDisabled = day.state === 'locked';
+  return <button type="button" className={`day-tile ${isComplete ? 'complete' : isAvailable ? 'available' : isEmpty ? 'empty' : ''}`} disabled={isDisabled} onClick={onOpen} aria-label={`Day ${day.dayNumber}, ${day.state}`} title={isDisabled ? 'This day is not available yet' : isEmpty ? 'Open this empty draft day' : day.title} data-testid={`button-day-${day.dayNumber}`}>
     <span className="day-num">{String(day.dayNumber).padStart(2, '0')}{isComplete ? <Check size={15} /> : isAvailable ? <Sparkles size={14} /> : isEmpty ? <CircleHelp size={12} /> : <LockKeyhole size={12} />}</span>
-    <span className="day-status">{isComplete ? 'Opened' : isAvailable ? 'Open today' : isEmpty ? 'Empty' : 'Soon'}</span>
+    <span className="day-status">{isComplete ? 'Opened' : isAvailable ? 'Open today' : isEmpty ? 'Empty · open' : 'Soon'}</span>
   </button>;
 }
 

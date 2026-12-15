@@ -132,7 +132,7 @@ button.day-tile { cursor:pointer; }
 .day-tile.complete { border-color:#c9d7c9;background:#e6eee2;color:var(--green); }
 .day-tile.available { border-color:var(--gold);background:#fff7e6;color:#8b5a25;box-shadow:0 5px 14px #6f491d17; }
 .day-tile.empty { border-style:dashed;background:#faf7ef;color:#9a9d8f; }
-.day-tile.available:hover,.day-tile.complete:hover { transform:translateY(-2px); }
+.day-tile.available:hover,.day-tile.complete:hover,.day-tile.empty:not(:disabled):hover { transform:translateY(-2px); }
 .day-num { display:flex;align-items:flex-start;justify-content:space-between;font:23px/1 Georgia,serif; }
 .day-status { font-size:8px;font-weight:850;letter-spacing:.08em;text-transform:uppercase; }
 .board-foot { display:flex;justify-content:space-between;gap:12px;margin-top:16px;border-top:1px solid #eee8dc;padding-top:13px;color:#879083;font-size:10px; }
