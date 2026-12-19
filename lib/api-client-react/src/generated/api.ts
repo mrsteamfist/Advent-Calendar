@@ -728,6 +728,82 @@ export const useDeleteCalendar = <TError = ErrorType<UnauthorizedResponse | NotF
       return useMutation(getDeleteCalendarMutationOptions(options), queryClient);
     }
 
+export const getGenerateCalendarUrl = (calendarId: string,) => {
+
+
+
+
+  return `/api/calendars/${calendarId}/generate`
+}
+
+/**
+ * Starts (or keeps running) server-side generation of all empty days. Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". New calendars start generating automatically.
+ * @summary Generate every empty day in the background with AI and safety moderation
+ */
+export const generateCalendar = async (calendarId: string, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
+
+  return customFetch<CalendarDetail>(getGenerateCalendarUrl(calendarId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getGenerateCalendarMutationKey = () => ['generateCalendar'] as const;
+
+export const getGenerateCalendarMutationOptions = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | PublishedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCalendar>>, TError,GenerateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof generateCalendar>>, TError,GenerateCalendarMutationVariables, TContext> => {
+
+const mutationKey = getGenerateCalendarMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof generateCalendar>>, GenerateCalendarMutationVariables> = (props) => {
+          const {calendarId} = props ?? {};
+
+          return  generateCalendar(calendarId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GenerateCalendarMutationResult = NonNullable<Awaited<ReturnType<typeof generateCalendar>>>
+
+    export type GenerateCalendarMutationError = ErrorType<UnauthorizedResponse | NotFoundResponse | PublishedResponse>
+    export type GenerateCalendarMutationVariables = {calendarId: string}
+
+    /**
+ * Starts (or keeps running) server-side generation of all empty days. Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". New calendars start generating automatically.
+ * @summary Generate every empty day in the background with AI and safety moderation
+ */
+export const useGenerateCalendar = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | PublishedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCalendar>>, TError,GenerateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof generateCalendar>>,
+        TError,
+        GenerateCalendarMutationVariables,
+        TContext
+      > => {
+      return useMutation(getGenerateCalendarMutationOptions(options), queryClient);
+    }
+
 export const getGenerateCalendarDayUrl = (calendarId: string,
     dayNumber: number,) => {
 

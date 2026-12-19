@@ -4,9 +4,10 @@
  * The AI and moderation providers are replaced with fakes; everything between
  * the HTTP request and the database is the production code path.
  *
- * Covers: sign-in gate, creating several calendars (no limit), AI generation of
- * all 24 days, moderation blocks, publishing, the public share link (locked
- * days never leak), immutability after publish, owner isolation and delete.
+ * Covers: sign-in gate, the one-calendar limit, server-side AI generation of
+ * all 24 days (including a failed day and the retry), moderation blocks,
+ * publishing, the public share link (locked days never leak), immutability
+ * after publish, owner isolation and delete.
  */
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -27,6 +28,7 @@ let httpServer: Server;
 let baseUrl: string;
 let closePool: () => Promise<void>;
 let setGenerationClient: (client: any) => void;
+let waitForGeneration: (calendarId: string) => Promise<void>;
 const aiPrompts: string[] = [];
 
 /** Fake of Replit's OpenAI integration: answers in the generator's JSON shape. */
@@ -57,6 +59,23 @@ const fakeAi = {
     },
   },
 };
+
+/** Like fakeAi, but always fails one day, as a provider outage would. */
+function failingDayAi(failDay: number) {
+  return {
+    chat: {
+      completions: {
+        async create(params: { messages: { role: string; content: string }[] }) {
+          const prompt = params.messages.map((m) => m.content).join("\n");
+          if (prompt.includes(`Day to generate: Day ${failDay} of`)) {
+            throw new Error("simulated AI outage");
+          }
+          return fakeAi.chat.completions.create(params);
+        },
+      },
+    },
+  };
+}
 
 async function applySchema(db: PGlite) {
   const { generateDrizzleJson, generateMigration } = await import(
@@ -158,10 +177,13 @@ before(async () => {
   const { pool } = await import("@workspace/db");
   const generator = await import("./lib/generator.ts");
   const moderation = await import("./lib/moderation.ts");
+  const calendarGeneration = await import("./lib/calendarGeneration.ts");
 
   closePool = () => pool.end();
   setGenerationClient = generator.setGenerationClientForTests;
   setGenerationClient(fakeAi);
+  waitForGeneration = calendarGeneration.waitForCalendarGeneration;
+  calendarGeneration.setGenerationRetryDelayForTests(0);
   moderation.setModerationEvaluatorForTests(async (text) => ({
     nsfw: 0,
     inappropriateLanguage: 0,
@@ -202,12 +224,15 @@ describe("end to end: create, generate with AI, publish, share", () => {
     assert.equal(me.status, 200);
     assert.equal(me.body.canCreateCalendar, true);
 
+    // Day 7 fails on every try, so this run ends with one empty day.
+    setGenerationClient(failingDayAi(7));
     const res = await api("POST", "/calendars", {
       cookie: owner,
       body: newCalendar,
     });
     assert.equal(res.status, 201, res.text);
     assert.equal(res.body.status, "draft");
+    assert.equal(res.body.generationStatus, "generating");
     assert.equal(res.body.days.length, 24);
     assert.equal(res.body.shareToken, null);
     calendarId = res.body.id;
@@ -223,6 +248,22 @@ describe("end to end: create, generate with AI, publish, share", () => {
     const after = await api("GET", "/me", { cookie: owner });
     assert.equal(after.body.canCreateCalendar, false);
     assert.equal(after.body.createBlockedReason, "free_calendar_limit");
+
+    await waitForGeneration(calendarId);
+    setGenerationClient(fakeAi);
+  });
+
+  it("generates the days on the server and reports days it could not write", async () => {
+    const detail = await api("GET", `/calendars/${calendarId}`, {
+      cookie: owner,
+    });
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.generationStatus, "failed");
+    assert.match(detail.body.generationError, /Days not written: 7\./);
+    for (const day of detail.body.days) {
+      if (day.dayNumber === 7) assert.equal(day.title, null);
+      else assert.equal(day.title, `Generated title for day ${day.dayNumber}`);
+    }
   });
 
   it("refuses to publish until every day has content", async () => {
@@ -260,39 +301,47 @@ describe("end to end: create, generate with AI, publish, share", () => {
     }
   });
 
-  it("generates all 24 days with the AI and saves them", async () => {
-    for (let day = 1; day <= 24; day++) {
-      const res = await api(
-        "POST",
-        `/calendars/${calendarId}/days/${day}/generate`,
-        {
-          cookie: owner,
-          body: day === 5 ? { instructions: "Use only circles" } : {},
-        },
-      );
-      assert.equal(res.status, 200, `day ${day}: ${res.text}`);
-      const saved = res.body.days.find((d: Json) => d.dayNumber === day);
-      assert.equal(saved.title, `Generated title for day ${day}`);
-      assert.deepEqual(saved.content.steps, [
-        `Step one for day ${day}`,
-        "Step two",
-      ]);
-    }
-
-    // The prompt carries the creator's choices and earlier days.
-    const day5 = aiPrompts.find((p) => p.includes("Day to generate: Day 5"))!;
-    assert.match(day5, /Goal: Get comfortable drawing with a pencil/);
-    assert.match(day5, /Calendar type: challenge/);
-    assert.match(day5, /Target time: 10 minutes/);
-    assert.match(day5, /Extra guidance for this day: Use only circles/);
-    assert.match(day5, /Day 4: Generated title for day 4/);
-    const day24 = aiPrompts.find((p) => p.includes("Day to generate: Day 24"))!;
-    assert.match(day24, /more involved, rewarding advanced step/);
+  it("finishes the remaining days on the server when asked", async () => {
+    const res = await api("POST", `/calendars/${calendarId}/generate`, {
+      cookie: owner,
+    });
+    assert.equal(res.status, 202, res.text);
+    assert.equal(res.body.generationStatus, "generating");
+    assert.equal(res.body.generationError, null);
+    await waitForGeneration(calendarId);
 
     const detail = await api("GET", `/calendars/${calendarId}`, {
       cookie: owner,
     });
-    assert.ok(detail.body.days.every((d: Json) => d.title && d.body));
+    assert.equal(detail.body.generationStatus, "complete");
+    assert.equal(detail.body.generationError, null);
+    for (const day of detail.body.days) {
+      assert.equal(day.title, `Generated title for day ${day.dayNumber}`);
+      assert.deepEqual(day.content.steps, [
+        `Step one for day ${day.dayNumber}`,
+        "Step two",
+      ]);
+    }
+
+    // The prompt carries the creator's choices and the other days.
+    const day7 = [...aiPrompts].reverse().find((p) => p.includes("Day to generate: Day 7 of"))!;
+    assert.match(day7, /Goal: Get comfortable drawing with a pencil/);
+    assert.match(day7, /Calendar type: challenge/);
+    assert.match(day7, /Target time: 10 minutes/);
+    assert.match(day7, /Day 6: Generated title for day 6/);
+    const day24 = aiPrompts.find((p) => p.includes("Day to generate: Day 24 of"))!;
+    assert.match(day24, /more involved, rewarding advanced step/);
+  });
+
+  it("regenerates a single day with extra guidance", async () => {
+    const res = await api("POST", `/calendars/${calendarId}/days/5/generate`, {
+      cookie: owner,
+      body: { instructions: "Use only circles" },
+    });
+    assert.equal(res.status, 200, res.text);
+    const day5 = aiPrompts[aiPrompts.length - 1];
+    assert.match(day5, /Day to generate: Day 5 of/);
+    assert.match(day5, /Extra guidance for this day: Use only circles/);
   });
 
   it("publishes and issues a share link", async () => {
@@ -310,7 +359,7 @@ describe("end to end: create, generate with AI, publish, share", () => {
   it("shows the shared calendar to anyone, without leaking locked days", async () => {
     const res = await api("GET", `/shared/${shareToken}`);
     assert.equal(res.status, 200, res.text);
-    assert.equal(res.body.title, "Sketching every day 1");
+    assert.equal(res.body.title, "Sketching every day");
     assert.equal(res.body.unlockedDays, 1);
     assert.equal(res.body.days.length, 24);
 
@@ -357,6 +406,10 @@ describe("end to end: create, generate with AI, publish, share", () => {
       { cookie: owner, body: {} },
     );
     assert.equal(regen.status, 409);
+    const regenAll = await api("POST", `/calendars/${calendarId}/generate`, {
+      cookie: owner,
+    });
+    assert.equal(regenAll.status, 409);
     const again = await api("POST", `/calendars/${calendarId}/publish`, {
       cookie: owner,
       body: { startDate: todayUtc(), timeZone: "UTC" },
@@ -364,12 +417,69 @@ describe("end to end: create, generate with AI, publish, share", () => {
     assert.equal(again.status, 409);
   });
 
-  it("opens every day once the start date is 24+ days ago", async () => {
+  it("revokes the share link when the calendar is deleted", async () => {
+    const del = await api("DELETE", `/calendars/${calendarId}`, {
+      cookie: owner,
+    });
+    assert.equal(del.status, 204);
+    assert.equal((await api("GET", `/shared/${shareToken}`)).status, 404);
+    assert.equal(
+      (await api("GET", `/calendars/${calendarId}`, { cookie: owner })).status,
+      404,
+    );
+  });
+
+  it("deletes a calendar while it is still generating", async () => {
+    // Hold every AI call until after the delete.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    setGenerationClient({
+      chat: {
+        completions: {
+          async create(params: { messages: { role: string; content: string }[] }) {
+            await gate;
+            return fakeAi.chat.completions.create(params);
+          },
+        },
+      },
+    });
+    try {
+      const res = await api("POST", "/calendars", {
+        cookie: owner,
+        body: { ...newCalendar, title: "Deleted mid-generation" },
+      });
+      assert.equal(res.status, 201, res.text);
+      assert.equal(res.body.generationStatus, "generating");
+      const id = res.body.id;
+
+      const del = await api("DELETE", `/calendars/${id}`, { cookie: owner });
+      assert.equal(del.status, 204);
+      release();
+      await waitForGeneration(id);
+
+      assert.equal(
+        (await api("GET", `/calendars/${id}`, { cookie: owner })).status,
+        404,
+      );
+      const written = await pglite.query<{ n: number }>(
+        `select count(*)::int as n from calendar_days where calendar_id = $1 and title is not null`,
+        [id],
+      );
+      assert.equal(written.rows[0].n, 0);
+    } finally {
+      release();
+      setGenerationClient(fakeAi);
+    }
+  });
+
+  it("allows a new calendar after deleting, and opens every day once the start date is 24+ days ago", async () => {
     const res = await api("POST", "/calendars", {
       cookie: owner,
       body: { ...newCalendar, title: "Started long ago" },
     });
+    assert.equal(res.status, 201, res.text);
     const id = res.body.id;
+    await waitForGeneration(id);
     const patch = await api("PATCH", `/calendars/${id}`, {
       cookie: owner,
       body: {
@@ -394,18 +504,6 @@ describe("end to end: create, generate with AI, publish, share", () => {
     assert.equal(shared.body.unlockedDays, 24);
     assert.ok(shared.body.days.every((d: Json) => d.state === "open"));
     assert.equal(shared.body.days[23].title, "Hand-written day 24");
-  });
-
-  it("revokes the share link when the calendar is deleted", async () => {
-    const del = await api("DELETE", `/calendars/${calendarId}`, {
-      cookie: owner,
-    });
-    assert.equal(del.status, 204);
-    assert.equal((await api("GET", `/shared/${shareToken}`)).status, 404);
-    assert.equal(
-      (await api("GET", `/calendars/${calendarId}`, { cookie: owner })).status,
-      404,
-    );
   });
 
   it("returns 404 for an unknown share link", async () => {

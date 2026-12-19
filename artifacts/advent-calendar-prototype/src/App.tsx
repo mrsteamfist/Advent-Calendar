@@ -10,12 +10,12 @@ import {
   Copy, Gift, LockKeyhole, Send, Share2, Sparkles, Users, WandSparkles, Leaf, ShieldCheck,
 } from 'lucide-react';
 import {
-  generateCalendarDay,
   getGetCalendarQueryKey,
   getGetMeQueryKey,
   getListCalendarsQueryKey,
   useCreateCalendar,
   useDeleteCalendar,
+  useGenerateCalendar,
   useGenerateCalendarDay,
   useGetCalendar,
   useGetMe,
@@ -35,7 +35,6 @@ import {
   Switch,
   useParams,
   useLocation,
-  useSearch,
   Router as WouterRouter,
 } from 'wouter';
 
@@ -219,7 +218,7 @@ function Dashboard() {
           <div className="owned-info">
             <span className="tagline">{calendarTypeLabel(calendar.type)} · {calendar.theme.name}</span><h3>{calendar.title}</h3>
             <p>{calendar.goal}</p>
-            <div className="owned-meta"><span><BookOpen size={14} /> 24 days</span><span><Clock3 size={14} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : 'Draft'}</span><span>{calendar.status === 'published' ? 'Published' : 'Not published'}</span></div>
+            <div className="owned-meta"><span><BookOpen size={14} /> 24 days</span><span><Clock3 size={14} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : calendar.generationStatus === 'generating' ? 'Writing days…' : 'Draft'}</span><span>{calendar.status === 'published' ? 'Published' : 'Not published'}</span></div>
           </div>
         </Link>
         {calendar.shareToken && <div className="calendar-share-actions"><CopyShareLinkButton shareToken={calendar.shareToken} label="Copy share link" /><a className="text-link calendar-share-link" href={`/share/${calendar.shareToken}`} data-testid={`link-share-${calendar.id}`}>Open public page <ArrowRight size={14} /></a></div>}
@@ -466,69 +465,46 @@ function PublishPanel({ calendar }: { calendar: ApiCalendarDetail }) {
   </section>;
 }
 
-/** Days generated at once when filling a draft; small enough for the AI provider's rate limits. */
-const GENERATION_CONCURRENCY = 3;
+/** How often the calendar page checks on server-side generation. */
+const GENERATION_POLL_MS = 3000;
 
 function CalendarPage() {
   const params = useParams<{ calendarId: string }>();
-  const search = useSearch();
   const account = useGetMe({ query: { retry: false } });
   const calendarQuery = useGetCalendar(params.calendarId, {
-    query: { enabled: Boolean(account.data), retry: false },
+    query: {
+      enabled: Boolean(account.data),
+      retry: false,
+      // The server writes the days; poll until it is done.
+      refetchInterval: (query) => (query.state.data?.generationStatus === 'generating' ? GENERATION_POLL_MS : false),
+    },
   });
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
   const [deleteError, setDeleteError] = useState('');
-  const [generateError, setGenerateError] = useState('');
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const stopRequested = useRef(false);
-  const autoStarted = useRef(false);
+  const [retryError, setRetryError] = useState('');
   const deleteCalendar = useDeleteCalendar();
+  const generateCalendar = useGenerateCalendar();
+  const generationStatus = calendarQuery.data?.generationStatus;
+  const wasGenerating = useRef(false);
 
-  const emptyDayNumbers = (calendar: ApiCalendarDetail) => Array.from({ length: 24 }, (_, idx) => idx + 1).filter((num) => {
-    const candidate = calendar.days.find((d) => d.dayNumber === num);
-    return !candidate || !hasDayContent(candidate);
-  });
-
-  /** Generate every empty day with AI, a few at a time, saving each as it lands. */
-  const generateRemaining = async (calendar: ApiCalendarDetail) => {
-    const queue = emptyDayNumbers(calendar);
-    if (!queue.length || progress) return;
-    stopRequested.current = false;
-    setGenerateError('');
-    setProgress({ done: 0, total: queue.length });
-    const outcome = { failure: '' };
-    const worker = async () => {
-      while (queue.length && !stopRequested.current && !outcome.failure) {
-        const dayNumber = queue.shift()!;
-        try {
-          const updated = await generateCalendarDay(calendar.id, dayNumber, {});
-          const fresh = updated.days.find((d) => d.dayNumber === dayNumber);
-          // Merge only this day: responses can arrive out of order.
-          queryClient.setQueryData<ApiCalendarDetail>(getGetCalendarQueryKey(calendar.id), (old) =>
-            old && fresh ? { ...old, days: old.days.map((d) => (d.dayNumber === dayNumber ? fresh : d)) } : updated);
-          setProgress((current) => current && { ...current, done: current.done + 1 });
-        } catch (error) {
-          outcome.failure ||= getErrorMessage(error, `Day ${dayNumber} could not be generated.`);
-        }
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(GENERATION_CONCURRENCY, queue.length) }, worker));
-    setProgress(null);
-    if (outcome.failure) setGenerateError(`${outcome.failure} Finished days were saved. Select “Generate remaining days” to continue.`);
-    await queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() });
-  };
-
-  // Arriving from the creator with ?generate=all starts filling the draft right away.
+  // Refresh the dashboard list once a run finishes.
   useEffect(() => {
-    const calendar = calendarQuery.data;
-    if (!calendar || autoStarted.current) return;
-    if (new URLSearchParams(search).get('generate') !== 'all') return;
-    autoStarted.current = true;
-    setLocation(`/calendar/${calendar.id}`, { replace: true });
-    if (calendar.status === 'draft') void generateRemaining(calendar);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [calendarQuery.data, search]);
+    if (generationStatus === 'generating') wasGenerating.current = true;
+    else if (wasGenerating.current) {
+      wasGenerating.current = false;
+      void queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() });
+    }
+  }, [generationStatus, queryClient]);
+
+  /** Ask the server to write every empty day again after a failed run. */
+  const generateRemaining = (calendar: ApiCalendarDetail) => {
+    setRetryError('');
+    generateCalendar.mutate({ calendarId: calendar.id }, {
+      onSuccess: (updated) => queryClient.setQueryData(getGetCalendarQueryKey(calendar.id), updated),
+      onError: (error) => setRetryError(getErrorMessage(error, 'Generation could not be started. Try again.')),
+    });
+  };
 
   if (account.isLoading) return <div className="daybyday"><Header /><LoadingPage /></div>;
   if (account.isError && getErrorStatus(account.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo={`/calendar/${params.calendarId}`} /></div>;
@@ -540,6 +516,7 @@ function CalendarPage() {
   const calendar = calendarQuery.data;
   const contentDays = calendar.days.filter(hasDayContent).length;
   const remaining = 24 - contentDays;
+  const generating = calendar.status === 'draft' && calendar.generationStatus === 'generating';
   const tileDays: TutorialDay[] = Array.from({ length: 24 }, (_, index) => {
     const dayNumber = index + 1;
     const day = calendar.days.find((candidate) => candidate.dayNumber === dayNumber);
@@ -580,26 +557,26 @@ function CalendarPage() {
         <p className="small-muted" style={{ textAlign: 'left' }}>Theme: {calendar.theme.name} · {contentDays} of 24 days have content</p>
       </div>
       <div className="calendar-header-actions">
-        {calendar.status === 'draft' && remaining > 0 && (progress
-          ? <button type="button" className="btn soft" onClick={() => { stopRequested.current = true; }} data-testid="button-stop-generating">Stop after current days</button>
-          : <button type="button" className="btn" onClick={() => void generateRemaining(calendar)} data-testid="button-generate-remaining">
+        {calendar.status === 'draft' && remaining > 0 && !generating
+          && <button type="button" className="btn" onClick={() => generateRemaining(calendar)} disabled={generateCalendar.isPending} data-testid="button-generate-remaining">
               <WandSparkles size={15} /> {remaining === 24 ? 'Generate all 24 days' : `Generate remaining days (${remaining})`}
-            </button>)}
-        <button type="button" className="btn soft" onClick={deleteThisCalendar} disabled={deleteCalendar.isPending || Boolean(progress)} data-testid="button-delete-calendar">
+            </button>}
+        <button type="button" className="btn soft" onClick={deleteThisCalendar} disabled={deleteCalendar.isPending} data-testid="button-delete-calendar">
           {deleteCalendar.isPending ? 'Deleting…' : 'Delete calendar'}
         </button>
       </div>
     </div>
-    {progress && <div className="generation-progress" role="status" data-testid="status-generation-progress">
-      <div className="generation-progress-text"><WandSparkles size={14} /> Writing your days with AI… {progress.done} of {progress.total} done</div>
-      <div className="generation-progress-track"><span style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} /></div>
-      <p className="small-muted" style={{ textAlign: 'left' }}>Each day is checked for NSFW and harmful content before it is saved. You can open finished days while the rest are written.</p>
+    {generating && <div className="generation-progress" role="status" data-testid="status-generation-progress">
+      <div className="generation-progress-text"><WandSparkles size={14} /> Writing your days with AI… {contentDays} of 24 done</div>
+      <div className="generation-progress-track"><span style={{ width: `${Math.round((contentDays / 24) * 100)}%` }} /></div>
+      <p className="small-muted" style={{ textAlign: 'left' }}>Each day is checked for NSFW and harmful content before it is saved. You can open finished days while the rest are written, or leave this page; writing continues on our side.</p>
     </div>}
     {deleteError && <div className="form-error" role="alert">{deleteError}</div>}
-    {generateError && <div className="form-error" role="alert" data-testid="alert-generate-error">{generateError}</div>}
+    {calendar.status === 'draft' && calendar.generationStatus === 'failed' && calendar.generationError && <div className="form-error" role="alert" data-testid="alert-generate-error">{calendar.generationError}</div>}
+    {retryError && <div className="form-error" role="alert">{retryError}</div>}
     {calendar.status === 'published' && calendar.shareToken && <SharePanel title={calendar.title} shareToken={calendar.shareToken} />}
     {calendar.status === 'draft' && remaining === 0 && <PublishPanel calendar={calendar} />}
-    {calendar.status === 'draft' && contentDays === 0 && !progress && <div className="empty-state draft-empty"><strong>This draft is saved to your account.</strong><br />Select <strong>Generate all 24 days</strong> to have AI write the whole calendar.</div>}
+    {calendar.status === 'draft' && contentDays === 0 && !generating && <div className="empty-state draft-empty"><strong>This draft is saved to your account.</strong><br />Select <strong>Generate all 24 days</strong> to have AI write the whole calendar.</div>}
     <section className="calendar-board" aria-label="24-day Advent calendar">
         <div className="board-head"><div><span className="board-kicker">Your calendar</span><strong>One small step at a time</strong></div><span className="opened-pill"><Clock3 size={13} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : 'Draft'}</span></div>
         <div className="days-grid">{tileDays.map((day) => <DayTile key={day.dayNumber} day={day} onOpen={() => {
@@ -860,7 +837,7 @@ function Generator() {
         queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() }),
         queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() }),
       ]);
-      setLocation(`/calendar/${calendar.id}?generate=all`);
+      setLocation(`/calendar/${calendar.id}`);
     } catch (error) {
       setSubmitError(getErrorMessage(error, 'The calendar could not be saved. Try again.'));
     }

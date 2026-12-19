@@ -7,6 +7,13 @@ export const calendarStatusEnum = pgEnum("calendar_status", [
   "published",
 ]);
 
+/** Server-side AI generation of a calendar's 24 days. */
+export const generationStatusEnum = pgEnum("generation_status", [
+  "generating",
+  "complete",
+  "failed",
+]);
+
 export const calendarTypeEnum = pgEnum("calendar_type", [
   "art",
   "build",

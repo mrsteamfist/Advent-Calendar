@@ -8,6 +8,7 @@
 import type { CalendarStatus } from './calendarStatus';
 import type { CalendarTheme } from './calendarTheme';
 import type { CalendarType } from './calendarType';
+import type { GenerationStatus } from './generationStatus';
 
 export interface CalendarSummary {
   id: string;
@@ -15,6 +16,12 @@ export interface CalendarSummary {
   goal: string;
   type: CalendarType;
   status: CalendarStatus;
+  generationStatus: GenerationStatus;
+  /**
+     * Why the last generation run left days empty
+     * @nullable
+     */
+  generationError: string | null;
   theme: CalendarTheme;
   /**
      * YYYY-MM-DD

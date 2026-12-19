@@ -96,12 +96,30 @@ export interface CurrentUser {
   nextEligibleGenerationAt: string | null;
 }
 
+/**
+ * Server-side AI generation of the calendar's empty days
+ */
+export type GenerationStatus = typeof GenerationStatus[keyof typeof GenerationStatus];
+
+
+export const GenerationStatus = {
+  generating: 'generating',
+  complete: 'complete',
+  failed: 'failed',
+} as const;
+
 export interface CalendarSummary {
   id: string;
   title: string;
   goal: string;
   type: CalendarType;
   status: CalendarStatus;
+  generationStatus: GenerationStatus;
+  /**
+     * Why the last generation run left days empty
+     * @nullable
+     */
+  generationError: string | null;
   theme: CalendarTheme;
   /**
      * YYYY-MM-DD

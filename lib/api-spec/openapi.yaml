@@ -152,6 +152,31 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /calendars/{calendarId}/generate:
+    parameters:
+      - $ref: "#/components/parameters/CalendarId"
+    post:
+      operationId: generateCalendar
+      tags: [calendars]
+      summary: Generate every empty day in the background with AI and safety moderation
+      description: >
+        Starts (or keeps running) server-side generation of all empty days.
+        Poll GET /calendars/{calendarId} until generationStatus is no longer
+        "generating". New calendars start generating automatically.
+      responses:
+        "202":
+          description: Generation running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Published"
+
   /calendars/{calendarId}/days/{dayNumber}/generate:
     parameters:
       - $ref: "#/components/parameters/CalendarId"
@@ -378,6 +403,11 @@ components:
           format: date-time
       required: [id, displayName, email, profileImageUrl, plan, canCreateCalendar, createBlockedReason, nextEligibleGenerationAt]
 
+    GenerationStatus:
+      type: string
+      enum: [generating, complete, failed]
+      description: Server-side AI generation of the calendar's empty days
+
     CalendarSummary:
       type: object
       properties:
@@ -392,6 +422,11 @@ components:
           $ref: "#/components/schemas/CalendarType"
         status:
           $ref: "#/components/schemas/CalendarStatus"
+        generationStatus:
+          $ref: "#/components/schemas/GenerationStatus"
+        generationError:
+          type: [string, "null"]
+          description: Why the last generation run left days empty
         theme:
           $ref: "#/components/schemas/CalendarTheme"
         startDate:
@@ -407,7 +442,7 @@ components:
           type: string
           format: date-time
       required:
-        [id, title, goal, type, status, theme, startDate, timeZone, shareToken, unlockedDays, createdAt]
+        [id, title, goal, type, status, generationStatus, generationError, theme, startDate, timeZone, shareToken, unlockedDays, createdAt]
 
     CalendarDay:
       type: object

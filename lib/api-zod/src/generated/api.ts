@@ -46,6 +46,8 @@ export const ListCalendarsResponseItem = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
+  "generationStatus": zod.enum(['generating', 'complete', 'failed']).describe('Server-side AI generation of the calendar\'s empty days'),
+  "generationError": zod.string().nullable().describe('Why the last generation run left days empty'),
   "theme": zod.object({
   "name": zod.string().min(listCalendarsResponseThemeNameMin).max(listCalendarsResponseThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
@@ -109,6 +111,8 @@ export const CreateCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
+  "generationStatus": zod.enum(['generating', 'complete', 'failed']).describe('Server-side AI generation of the calendar\'s empty days'),
+  "generationError": zod.string().nullable().describe('Why the last generation run left days empty'),
   "theme": zod.object({
   "name": zod.string().min(createCalendarResponseOneThemeNameMin).max(createCalendarResponseOneThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
@@ -156,6 +160,8 @@ export const GetCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
+  "generationStatus": zod.enum(['generating', 'complete', 'failed']).describe('Server-side AI generation of the calendar\'s empty days'),
+  "generationError": zod.string().nullable().describe('Why the last generation run left days empty'),
   "theme": zod.object({
   "name": zod.string().min(getCalendarResponseOneThemeNameMin).max(getCalendarResponseOneThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
@@ -248,6 +254,8 @@ export const UpdateCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
+  "generationStatus": zod.enum(['generating', 'complete', 'failed']).describe('Server-side AI generation of the calendar\'s empty days'),
+  "generationError": zod.string().nullable().describe('Why the last generation run left days empty'),
   "theme": zod.object({
   "name": zod.string().min(updateCalendarResponseOneThemeNameMin).max(updateCalendarResponseOneThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
@@ -285,6 +293,56 @@ export const DeleteCalendarResponse = zod.void()
 
 
 /**
+ * Starts (or keeps running) server-side generation of all empty days. Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". New calendars start generating automatically.
+ * @summary Generate every empty day in the background with AI and safety moderation
+ */
+export const GenerateCalendarParams = zod.object({
+  "calendarId": zod.uuid()
+})
+
+export const generateCalendarResponseOneThemeNameMin = 1;
+export const generateCalendarResponseOneThemeNameMax = 80;
+
+export const generateCalendarResponseTwoDaysItemDayNumberMin = 1;
+export const generateCalendarResponseTwoDaysItemDayNumberMax = 24;
+
+
+
+export const GenerateCalendarResponse = zod.object({
+  "id": zod.uuid(),
+  "title": zod.string(),
+  "goal": zod.string(),
+  "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
+  "status": zod.enum(['draft', 'published']),
+  "generationStatus": zod.enum(['generating', 'complete', 'failed']).describe('Server-side AI generation of the calendar\'s empty days'),
+  "generationError": zod.string().nullable().describe('Why the last generation run left days empty'),
+  "theme": zod.object({
+  "name": zod.string().min(generateCalendarResponseOneThemeNameMin).max(generateCalendarResponseOneThemeNameMax),
+  "colors": zod.record(zod.string(), zod.string()).optional(),
+  "thumbnailKey": zod.string().optional()
+}),
+  "startDate": zod.string().nullable().describe('YYYY-MM-DD'),
+  "timeZone": zod.string(),
+  "shareToken": zod.string().nullable(),
+  "unlockedDays": zod.int(),
+  "createdAt": zod.coerce.date()
+}).and(zod.object({
+  "typeDetail": zod.string().nullable(),
+  "artMode": zod.union([zod.enum(['coloring', 'image']),zod.null()]),
+  "dailyMinutes": zod.int().nullable(),
+  "progressiveDifficulty": zod.boolean(),
+  "publishedAt": zod.coerce.date().nullable(),
+  "days": zod.array(zod.object({
+  "dayNumber": zod.int().min(generateCalendarResponseTwoDaysItemDayNumberMin).max(generateCalendarResponseTwoDaysItemDayNumberMax),
+  "title": zod.string().nullable(),
+  "body": zod.string().nullable(),
+  "imageKey": zod.string().nullable(),
+  "content": zod.record(zod.string(), zod.unknown())
+}))
+}))
+
+
+/**
  * @summary Generate content for one draft day with AI and safety moderation
  */
 export const generateCalendarDayPathDayNumberMin = 1;
@@ -319,6 +377,8 @@ export const GenerateCalendarDayResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
+  "generationStatus": zod.enum(['generating', 'complete', 'failed']).describe('Server-side AI generation of the calendar\'s empty days'),
+  "generationError": zod.string().nullable().describe('Why the last generation run left days empty'),
   "theme": zod.object({
   "name": zod.string().min(generateCalendarDayResponseOneThemeNameMin).max(generateCalendarDayResponseOneThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
@@ -374,6 +434,8 @@ export const PublishCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
+  "generationStatus": zod.enum(['generating', 'complete', 'failed']).describe('Server-side AI generation of the calendar\'s empty days'),
+  "generationError": zod.string().nullable().describe('Why the last generation run left days empty'),
   "theme": zod.object({
   "name": zod.string().min(publishCalendarResponseOneThemeNameMin).max(publishCalendarResponseOneThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),

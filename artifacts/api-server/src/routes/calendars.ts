@@ -7,6 +7,7 @@ import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import {
   CreateCalendarBody,
   CreateCalendarResponse,
+  GenerateCalendarResponse,
   GenerateCalendarDayBody,
   GenerateCalendarDayParams,
   GenerateCalendarDayResponse,
@@ -25,6 +26,10 @@ import {
   generationEventsTable,
 } from "@workspace/db";
 import { requireAuth } from "../lib/auth";
+import {
+  ensureCalendarGeneration,
+  startCalendarGeneration,
+} from "../lib/calendarGeneration";
 import {
   flattenGeneratedDayForModeration,
   generateCalendarDayContent,
@@ -60,6 +65,7 @@ async function loadDetail(tx: Tx | typeof db, id: string, ownerId: string) {
     .from(calendarsTable)
     .where(ownedCalendar(id, ownerId));
   if (!calendar) return null;
+  ensureCalendarGeneration(calendar);
   const days = await tx
     .select()
     .from(calendarDaysTable)
@@ -101,6 +107,7 @@ router.get("/calendars", async (req, res) => {
     )
     .orderBy(desc(calendarsTable.createdAt));
   const now = new Date();
+  rows.forEach(ensureCalendarGeneration);
   res.json(ListCalendarsResponse.parse(rows.map((c) => toSummary(c, now))));
 });
 
@@ -157,6 +164,8 @@ router.post("/calendars", async (req, res) => {
         dailyMinutes: body.dailyMinutes ?? null,
         progressiveDifficulty: body.progressiveDifficulty ?? false,
         theme: body.theme,
+        generationStatus: "generating",
+        generationHeartbeatAt: new Date(),
       })
       .returning();
     await tx.insert(calendarDaysTable).values(
@@ -188,6 +197,8 @@ router.post("/calendars", async (req, res) => {
     });
     return;
   }
+  // Write all 24 days in the background; the page polls for progress.
+  if (result.detail) startCalendarGeneration(result.detail.id);
   res.status(201).json(CreateCalendarResponse.parse(result.detail));
 });
 
@@ -270,6 +281,49 @@ router.patch("/calendars/:calendarId", async (req, res) => {
     );
   } else {
     res.json(UpdateCalendarResponse.parse(outcome));
+  }
+});
+
+/** Generate every empty day in the background (retry after a failed run). */
+router.post("/calendars/:calendarId/generate", async (req, res) => {
+  const params = parseOrReject(res, GetCalendarParams, req.params);
+  if (!params) return;
+  const ownerId = req.user!.id;
+
+  const outcome = await db.transaction(async (tx) => {
+    const [calendar] = await tx
+      .select()
+      .from(calendarsTable)
+      .where(ownedCalendar(params.calendarId, ownerId))
+      .for("update");
+    if (!calendar) return "not_found" as const;
+    if (calendar.status !== "draft") return "published" as const;
+    if (calendar.generationStatus !== "generating") {
+      await tx
+        .update(calendarsTable)
+        .set({
+          generationStatus: "generating",
+          generationError: null,
+          generationHeartbeatAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(calendarsTable.id, calendar.id));
+    }
+    return loadDetail(tx, calendar.id, ownerId);
+  });
+
+  if (outcome === "not_found" || outcome === null) {
+    sendError(res, 404, "not_found", "Calendar not found.");
+  } else if (outcome === "published") {
+    sendError(
+      res,
+      409,
+      "calendar_published",
+      "Published calendars can't be changed. Create a new calendar instead.",
+    );
+  } else {
+    startCalendarGeneration(outcome.id);
+    res.status(202).json(GenerateCalendarResponse.parse(outcome));
   }
 });
 

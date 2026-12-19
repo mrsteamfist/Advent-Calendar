@@ -10,7 +10,12 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { usersTable } from "./users";
-import { artModeEnum, calendarStatusEnum, calendarTypeEnum } from "./enums";
+import {
+  artModeEnum,
+  calendarStatusEnum,
+  calendarTypeEnum,
+  generationStatusEnum,
+} from "./enums";
 
 export type CalendarTheme = {
   name: string;
@@ -41,6 +46,19 @@ export const calendarsTable = pgTable(
       .notNull()
       .default(false),
     theme: jsonb("theme").$type<CalendarTheme>().notNull(),
+    /**
+     * Server-side generation of empty days. New calendars start `generating`;
+     * the default covers rows that predate server-side generation.
+     */
+    generationStatus: generationStatusEnum("generation_status")
+      .notNull()
+      .default("complete"),
+    /** Why the last generation run left days empty; null otherwise. */
+    generationError: text("generation_error"),
+    /** Last sign of life from a generation run; a stale one gets resumed. */
+    generationHeartbeatAt: timestamp("generation_heartbeat_at", {
+      withTimezone: true,
+    }),
     /** Day 1 for every viewer (YYYY-MM-DD in `timeZone`). */
     startDate: date("start_date", { mode: "string" }),
     /** IANA zone that defines midnight for day unlocking. */

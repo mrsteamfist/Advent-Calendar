@@ -35,8 +35,22 @@ Status labels used below:
 - **AI generation and sharing: connected (2026-12-14).** Day content is
   generated on the server through Replit's OpenAI AI Integration, with input
   and output moderation through Replit's OpenRouter AI Integration. The
-  calendar page fills all empty days, then offers publishing (start date and
-  time zone) and a copyable public share link.
+  calendar page offers publishing (start date and time zone) and a copyable
+  public share link once every day has content.
+- **Server-side generation of all days (2026-12-18).** Creating a calendar
+  starts a background run on the API server (`lib/calendarGeneration.ts`)
+  that writes all 24 days, 3 at a time, retrying each day up to 3 times and
+  moderating every output. `calendars.generation_status` is
+  `generating`/`complete`/`failed` with `generation_error`; the page polls
+  `GET /calendars/:id` while generating, and `POST /calendars/:id/generate`
+  retries the empty days after a failed run. Because Replit autoscale can
+  pause or stop an instance between requests, progress lives in the
+  database: each run refreshes `generation_heartbeat_at`, and a run whose
+  heartbeat is older than 2 minutes is resumed when the owner loads the
+  calendar or list, and at server boot. Days are only written while still
+  empty, so resumed or duplicate runs never overwrite content. If the owner
+  leaves and no request reaches the API, a stalled run waits until the next
+  visit; a Reserved VM deployment would keep it running regardless.
 - **Plan limits (owner decision, 2026-12-18):** every user has one calendar
   at a time and there is no creation interval. `ACTIVE_PLAN_LIMITS` in
   `rules.ts` enforces it; delete the calendar to make another. The design's
@@ -305,7 +319,7 @@ generated files by hand.
 | `POST /api/calendars` | session | Create draft (checks plan limits and 25-day rule) |
 | `GET /api/calendars/:id` | owner | Full draft or published calendar |
 | `PATCH /api/calendars/:id` | owner | Edit draft fields and days (draft only) |
-| `POST /api/calendars/:id/generate` | owner | Start content generation job (draft only) |
+| `POST /api/calendars/:id/generate` | owner | Start or resume background generation of all empty days (draft only, 202) |
 | `POST /api/calendars/:id/theme-options` | owner | Generate theme thumbnails (draft only) |
 | `POST /api/calendars/:id/publish` | owner | Set start date and time zone, freeze, issue `share_token` |
 | `DELETE /api/calendars/:id` | owner | Delete and revoke link |

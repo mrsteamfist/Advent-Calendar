@@ -8,6 +8,8 @@ export function toSummary(c: Calendar, now: Date) {
     goal: c.goal,
     type: c.type,
     status: c.status,
+    generationStatus: c.generationStatus,
+    generationError: c.generationError,
     theme: c.theme,
     startDate: c.startDate,
     timeZone: c.timeZone,
