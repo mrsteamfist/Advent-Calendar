@@ -26,13 +26,14 @@ export const PRODUCT_DESIGN_PLAN_LIMITS: PlanLimits = {
 };
 
 /**
- * Limits the API enforces today. The owner asked (2026-12-14) not to cap how
- * many calendars anyone can make, so every plan is unlimited until billing
- * exists. Set this to PRODUCT_DESIGN_PLAN_LIMITS to restore the design rules.
+ * Limits the API enforces today. For now every user, free or paid, can have
+ * one calendar at a time (owner decision, 2026-12-18); there is no creation
+ * interval. Delete the calendar to make another. This supersedes the earlier
+ * unlimited setting; set to PRODUCT_DESIGN_PLAN_LIMITS to restore the design rules.
  */
 export const ACTIVE_PLAN_LIMITS: PlanLimits = {
-  free: { ownedCalendars: null, generationIntervalDays: null },
-  paid: { ownedCalendars: null, generationIntervalDays: null },
+  free: { ownedCalendars: 1, generationIntervalDays: null },
+  paid: { ownedCalendars: 1, generationIntervalDays: null },
 };
 
 export type CreateEligibility =

@@ -205,7 +205,9 @@ function Dashboard() {
         <p className="eyebrow">Your little corner of the season</p>
         <h1 className="display">Welcome{account.data.displayName ? `, ${account.data.displayName.split(' ')[0]}` : ''}.</h1>
         <p className="body-copy">Build a gentle daily ritual around something you want to learn, practice, or make.</p>
-        <Link href="/create" className="btn" data-testid="button-create-calendar"><Sparkles size={16} /> Make a calendar <ArrowRight size={15} /></Link>
+        {account.data.canCreateCalendar
+          ? <Link href="/create" className="btn" data-testid="button-create-calendar"><Sparkles size={16} /> New calendar <ArrowRight size={15} /></Link>
+          : <p className="small-muted" style={{ textAlign: 'left' }} data-testid="note-one-calendar">You can have one calendar at a time. Delete your current calendar to make a new one.</p>}
       </div>
       <div className="welcome-art" aria-hidden="true"><div className="art-sun" /><div className="branch" /><div className="ticket"><small>A SMALL THING, DAILY</small><strong>24</strong><small>DAYS TO GROW</small></div></div>
     </section>
@@ -597,7 +599,7 @@ function CalendarPage() {
     {generateError && <div className="form-error" role="alert" data-testid="alert-generate-error">{generateError}</div>}
     {calendar.status === 'published' && calendar.shareToken && <SharePanel title={calendar.title} shareToken={calendar.shareToken} />}
     {calendar.status === 'draft' && remaining === 0 && <PublishPanel calendar={calendar} />}
-    {calendar.status === 'draft' && contentDays === 0 && !progress && <div className="empty-state draft-empty"><strong>This draft is saved to your account.</strong><br />Select <strong>Generate all 24 days</strong> to have AI write the calendar, or open any day to generate it with your own guidance.</div>}
+    {calendar.status === 'draft' && contentDays === 0 && !progress && <div className="empty-state draft-empty"><strong>This draft is saved to your account.</strong><br />Select <strong>Generate all 24 days</strong> to have AI write the whole calendar.</div>}
     <section className="calendar-board" aria-label="24-day Advent calendar">
         <div className="board-head"><div><span className="board-kicker">Your calendar</span><strong>One small step at a time</strong></div><span className="opened-pill"><Clock3 size={13} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : 'Draft'}</span></div>
         <div className="days-grid">{tileDays.map((day) => <DayTile key={day.dayNumber} day={day} onOpen={() => {
@@ -937,11 +939,7 @@ function Generator() {
       </button>
     </div>
     {!account.data.canCreateCalendar && <div className="form-error" role="status">
-      {account.data.createBlockedReason === 'free_calendar_limit'
-        ? 'Your free account already has an active calendar. Delete it before creating another.'
-        : account.data.createBlockedReason === 'generation_interval'
-          ? `Your next free calendar can be created${account.data.nextEligibleGenerationAt ? ` after ${new Date(account.data.nextEligibleGenerationAt).toLocaleDateString()}` : ' after the 25-day interval'}.`
-          : 'Your current plan has reached its calendar limit.'}
+      You can have one calendar at a time. Delete your current calendar to create another.
     </div>}
     {submitError && <div className="form-error" role="alert">{submitError}</div>}
   </main></Shell>;

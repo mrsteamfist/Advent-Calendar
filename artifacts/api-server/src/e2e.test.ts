@@ -196,31 +196,33 @@ describe("end to end: create, generate with AI, publish, share", () => {
     );
   });
 
-  it("lets a signed-in user create several calendars", async () => {
+  it("lets a signed-in user create one calendar at a time", async () => {
     owner = await signIn("e2e-owner");
     const me = await api("GET", "/me", { cookie: owner });
     assert.equal(me.status, 200);
     assert.equal(me.body.canCreateCalendar, true);
 
-    const created = [];
-    for (let i = 0; i < 3; i++) {
-      const res = await api("POST", "/calendars", {
-        cookie: owner,
-        body: { ...newCalendar, title: `${newCalendar.title} ${i + 1}` },
-      });
-      assert.equal(res.status, 201, res.text);
-      assert.equal(res.body.status, "draft");
-      assert.equal(res.body.days.length, 24);
-      assert.equal(res.body.shareToken, null);
-      created.push(res.body.id);
-    }
-    calendarId = created[0];
+    const res = await api("POST", "/calendars", {
+      cookie: owner,
+      body: newCalendar,
+    });
+    assert.equal(res.status, 201, res.text);
+    assert.equal(res.body.status, "draft");
+    assert.equal(res.body.days.length, 24);
+    assert.equal(res.body.shareToken, null);
+    calendarId = res.body.id;
+
+    const second = await api("POST", "/calendars", {
+      cookie: owner,
+      body: { ...newCalendar, title: `${newCalendar.title} 2` },
+    });
+    assert.equal(second.status, 403, second.text);
 
     const list = await api("GET", "/calendars", { cookie: owner });
-    assert.equal(list.body.length, 3);
+    assert.equal(list.body.length, 1);
     const after = await api("GET", "/me", { cookie: owner });
-    assert.equal(after.body.canCreateCalendar, true);
-    assert.equal(after.body.createBlockedReason, null);
+    assert.equal(after.body.canCreateCalendar, false);
+    assert.equal(after.body.createBlockedReason, "free_calendar_limit");
   });
 
   it("refuses to publish until every day has content", async () => {

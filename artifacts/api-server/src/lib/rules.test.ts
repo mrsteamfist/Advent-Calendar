@@ -85,20 +85,32 @@ describe("checkCreateEligibility with the design limits", () => {
 });
 
 describe("checkCreateEligibility with the active limits", () => {
-  it("does not cap how many calendars anyone can make", () => {
+  it("allows one calendar at a time for every plan, with no interval", () => {
     for (const plan of ["free", "paid"] as const) {
       assert.deepEqual(ACTIVE_PLAN_LIMITS[plan], {
-        ownedCalendars: null,
+        ownedCalendars: 1,
         generationIntervalDays: null,
       });
       assert.deepEqual(
         checkCreateEligibility({
           plan,
-          activeOwnedCount: 50,
+          activeOwnedCount: 0,
           lastGenerationAt: daysAgo(0),
           now,
         }),
         { ok: true },
+      );
+      assert.deepEqual(
+        checkCreateEligibility({
+          plan,
+          activeOwnedCount: 1,
+          lastGenerationAt: daysAgo(0),
+          now,
+        }),
+        {
+          ok: false,
+          reason: plan === "paid" ? "paid_calendar_limit" : "free_calendar_limit",
+        },
       );
       assert.equal(
         nextEligibleGenerationAt({ plan, lastGenerationAt: daysAgo(0), now }),

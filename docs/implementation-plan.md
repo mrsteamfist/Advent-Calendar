@@ -37,9 +37,10 @@ Status labels used below:
   and output moderation through Replit's OpenRouter AI Integration. The
   calendar page fills all empty days, then offers publishing (start date and
   time zone) and a copyable public share link.
-- **Plan limits: off by owner decision (2026-12-14).** Anyone can create any
-  number of calendars. `ACTIVE_PLAN_LIMITS` in `rules.ts` is unlimited; the
-  design's free-plan limits are kept as `PRODUCT_DESIGN_PLAN_LIMITS`.
+- **Plan limits (owner decision, 2026-12-18):** every user has one calendar
+  at a time and there is no creation interval. `ACTIVE_PLAN_LIMITS` in
+  `rules.ts` enforces it; delete the calendar to make another. The design's
+  free-plan limits are kept as `PRODUCT_DESIGN_PLAN_LIMITS`.
 - **End-to-end test:** `artifacts/api-server/src/e2e.test.ts` runs the real
   API against in-memory Postgres (PGlite) with fake AI and moderation.
 - **Later phases:** AI images and object storage, theme thumbnails, saved

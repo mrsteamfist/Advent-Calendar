@@ -178,8 +178,8 @@ router.post("/calendars", async (req, res) => {
     const e = result.eligibility;
     const messages = {
       free_calendar_limit:
-        "Free accounts can have one calendar at a time. Upgrade to keep it and create another.",
-      paid_calendar_limit: "You have reached your plan's calendar limit.",
+        "You can have one calendar at a time. Delete your current calendar to create another.",
+      paid_calendar_limit: "You can have one calendar at a time. Delete your current calendar to create another.",
       generation_interval:
         "Free accounts can create a calendar every 25 days. Upgrade to create one now.",
     } as const;
