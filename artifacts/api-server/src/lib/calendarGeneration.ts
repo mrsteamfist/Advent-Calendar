@@ -4,7 +4,9 @@
  * 1. Preview (`previewing` -> `preview_ready`): Day 1's text and an
  *    illustration. The owner accepts it or asks for another.
  * 2. Full (`generating` -> `complete` | `failed`): every remaining empty day,
- *    up to the calendar's saved `dayCount` (12 or 24).
+ *    up to the calendar's saved `dayCount` (12 or 24); then, for Art and
+ *    Build, a picture for every day that lacks one (Day 1 keeps its preview
+ *    image). Text-first types get no images past the Day 1 preview.
  *    The accepted preview stays as Day 1.
  *
  * Runs in the background after the request that starts it. Progress lives in
@@ -15,15 +17,16 @@
  * and by `resumeStalledGenerations` at boot. A day is only written while it
  * is still empty, so a resumed or duplicate run never overwrites content.
  */
-import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import {
   calendarDaysTable,
   calendarsTable,
-  dayImagesTable,
   db,
   type Calendar,
+  type CalendarDay,
 } from "@workspace/db";
+import { typeIsImageFirst } from "./dayContent.ts";
+import { storeDayImage } from "./dayImages";
 import {
   buildDayImagePrompt,
   flattenGeneratedDayForModeration,
@@ -40,6 +43,10 @@ import { dayHasContent } from "./serialize";
 
 /** Days generated at once; small enough for the AI provider's rate limits. */
 const CONCURRENCY = 3;
+/** Images generated at once (Art and Build); images are slower and costlier. */
+export const IMAGE_CONCURRENCY = 2;
+/** Upper bound on text/picture passes in one run (each pass skips failures). */
+const MAX_PASSES = 6;
 /** Tries per day before the run gives up on it. */
 const ATTEMPTS_PER_DAY = 3;
 /** A run that has not checked in for this long is treated as stopped. */
@@ -48,6 +55,10 @@ export const HEARTBEAT_STALE_MS = 2 * 60 * 1000;
 /** Shown with a preview whose text worked but whose image did not. */
 export const PREVIEW_IMAGE_FAILED_NOTE =
   "The preview image could not be made. Try again for a new preview, or continue without an image.";
+
+/** Same, for Art and Build, whose every day needs its picture. */
+export const PREVIEW_IMAGE_RETRIED_NOTE =
+  "Day 1’s picture couldn’t be made. Try a different Day 1, or keep it and we’ll make the picture along with the rest of the calendar.";
 
 type RunningStatus = "previewing" | "generating";
 const RUNNING_STATUSES: RunningStatus[] = ["previewing", "generating"];
@@ -281,33 +292,75 @@ async function saveDay(
   });
 }
 
-/** Store an image and point the day at it, if the run is still current. */
+/**
+ * Attach an image to a day if the run is still current, the day still has no
+ * image, and its text is unchanged since the image was started. So a rewrite
+ * mid-run never gets a stale picture, and a resumed or duplicate run never
+ * replaces one that already landed.
+ */
 async function saveDayImage(
   calendarId: string,
   status: RunningStatus,
   dayNumber: number,
   image: GeneratedImage,
-): Promise<void> {
-  await db.transaction(async (tx) => {
-    if (!(await lockActive(tx, calendarId, status))) return;
-    const imageKey = randomUUID();
-    await tx
-      .insert(dayImagesTable)
-      .values({ calendarId, dayNumber, imageKey, ...image })
-      .onConflictDoUpdate({
-        target: [dayImagesTable.calendarId, dayImagesTable.dayNumber],
-        set: { imageKey, ...image, createdAt: new Date() },
-      });
-    await tx
-      .update(calendarDaysTable)
-      .set({ imageKey })
+  madeFrom: { title: string | null; body: string | null },
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    if (!(await lockActive(tx, calendarId, status))) return false;
+    const [day] = await tx
+      .select()
+      .from(calendarDaysTable)
       .where(
         and(
           eq(calendarDaysTable.calendarId, calendarId),
           eq(calendarDaysTable.dayNumber, dayNumber),
         ),
       );
+    if (
+      !day ||
+      day.imageKey ||
+      day.title !== madeFrom.title ||
+      day.body !== madeFrom.body
+    ) {
+      return false;
+    }
+    await storeDayImage(tx, calendarId, dayNumber, image);
+    await tx
+      .update(calendarsTable)
+      .set({ generationHeartbeatAt: new Date(), updatedAt: new Date() })
+      .where(eq(calendarsTable.id, calendarId));
+    return true;
   });
+}
+
+/** Generate a day's image from its saved text, with retries. */
+async function generateImageForDay(
+  calendar: Calendar,
+  day: CalendarDay,
+): Promise<GeneratedImage> {
+  const prompt = buildDayImagePrompt(
+    calendar,
+    { title: day.title ?? "", body: day.body ?? "", content: day.content },
+    day.dayNumber,
+  );
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= ATTEMPTS_PER_DAY; attempt++) {
+    if (attempt > 1) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, retryDelayMs * (attempt - 1)),
+      );
+    }
+    try {
+      return await generateDayImage(prompt);
+    } catch (error) {
+      lastError = error;
+      logger.warn(
+        { err: error, calendarId: calendar.id, dayNumber: day.dayNumber, attempt },
+        "day image attempt failed",
+      );
+    }
+  }
+  throw lastError;
 }
 
 async function runForCurrentStatus(calendarId: string): Promise<void> {
@@ -328,7 +381,8 @@ async function runPreview(calendarId: string): Promise<void> {
   if (!calendar) return;
   await heartbeat(calendarId);
 
-  // A resumed run may find the text already saved; then only the image is left.
+  // A resumed run (or a Day 1 rewrite) may find the text already saved;
+  // then only the image is left.
   let day1 = (await loadDays(calendarId)).find((d) => d.dayNumber === 1);
   if (!day1 || !dayHasContent(day1)) {
     try {
@@ -341,8 +395,8 @@ async function runPreview(calendarId: string): Promise<void> {
         "previewing",
         "failed",
         error instanceof GenerationError
-          ? `${error.message} Select “Try again” for a new preview.`
-          : "The preview could not be written. Select “Try again” for a new preview.",
+          ? `${error.message} Select “Try a different Day 1” for a new preview.`
+          : "Day 1 couldn’t be written. Select “Try a different Day 1” for a new preview.",
       );
       return;
     }
@@ -355,37 +409,35 @@ async function runPreview(calendarId: string): Promise<void> {
     try {
       await heartbeat(calendarId);
       const image = await generateDayImage(
-        buildDayImagePrompt(calendar, {
-          title: day1.title,
-          body: day1.body ?? "",
-          content: day1.content,
-        }),
+        buildDayImagePrompt(
+          calendar,
+          { title: day1.title, body: day1.body ?? "", content: day1.content },
+          1,
+        ),
       );
-      await saveDayImage(calendarId, "previewing", 1, image);
+      await saveDayImage(calendarId, "previewing", 1, image, day1);
     } catch (error) {
       // The text is still a usable preview; say the image is missing.
       logger.warn({ err: error, calendarId }, "preview image failed");
-      note = PREVIEW_IMAGE_FAILED_NOTE;
+      note = typeIsImageFirst(calendar.type)
+        ? PREVIEW_IMAGE_RETRIED_NOTE
+        : PREVIEW_IMAGE_FAILED_NOTE;
     }
   }
   await markFinished(calendarId, "previewing", "preview_ready", note);
 }
 
-/** Stage 2: every remaining empty day. */
-async function runGeneration(calendarId: string): Promise<void> {
-  const calendar = await loadActive(calendarId, "generating");
-  if (!calendar) return;
-  await heartbeat(calendarId);
-
-  const days = await loadDays(calendarId);
-  const queue = dayNumbers(calendar.dayCount).filter((n) => {
-    const day = days.find((d) => d.dayNumber === n);
-    return !day || !dayHasContent(day);
-  });
-
-  const failures: { dayNumber: number; error: unknown }[] = [];
+/**
+ * Run `work` over `queue` with at most `limit` at once. Stops early (and
+ * returns false) if the calendar stops being an active `generating` draft.
+ */
+async function drain(
+  calendarId: string,
+  queue: number[],
+  limit: number,
+  work: (dayNumber: number) => Promise<void>,
+): Promise<boolean> {
   let cancelled = false;
-
   const worker = async () => {
     while (!cancelled) {
       // Take the day before any await: another worker may empty the queue
@@ -397,41 +449,105 @@ async function runGeneration(calendarId: string): Promise<void> {
         cancelled = true;
         return;
       }
-      try {
-        const generated = await generateSafeDay(calendar, dayNumber);
-        await saveDay(calendarId, "generating", dayNumber, generated);
-      } catch (error) {
-        failures.push({ dayNumber, error });
-        await heartbeat(calendarId);
-      }
+      await work(dayNumber);
     }
   };
   await Promise.all(
-    Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker),
+    Array.from({ length: Math.min(limit, queue.length) }, worker),
   );
-  if (cancelled) return;
+  return !cancelled;
+}
 
-  if (!failures.length) {
+/**
+ * Stage 2: every remaining empty day, then (Art and Build only) a picture for
+ * every written day that has none, Day 1 included if its preview image
+ * failed. The work list is read from the database on each pass, so a resumed
+ * run only does what is missing, and a day rewritten mid-run is picked up.
+ */
+async function runGeneration(calendarId: string): Promise<void> {
+  const calendar = await loadActive(calendarId, "generating");
+  if (!calendar) return;
+  await heartbeat(calendarId);
+
+  const wantsImages = typeIsImageFirst(calendar.type);
+  const textFailures = new Map<number, unknown>();
+  const imageFailures = new Map<number, unknown>();
+
+  // Each pass either writes text or makes pictures; failed days are not
+  // retried within the run, so this ends after a handful of passes.
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
+    const days = await loadDays(calendarId);
+    const byNumber = new Map(days.map((d) => [d.dayNumber, d]));
+    const textQueue = dayNumbers(calendar.dayCount).filter((n) => {
+      const day = byNumber.get(n);
+      return (!day || !dayHasContent(day)) && !textFailures.has(n);
+    });
+    if (textQueue.length) {
+      const ok = await drain(calendarId, textQueue, CONCURRENCY, async (n) => {
+        try {
+          const generated = await generateSafeDay(calendar, n);
+          await saveDay(calendarId, "generating", n, generated);
+        } catch (error) {
+          textFailures.set(n, error);
+          await heartbeat(calendarId);
+        }
+      });
+      if (!ok) return;
+      continue;
+    }
+
+    const imageQueue = wantsImages
+      ? dayNumbers(calendar.dayCount).filter((n) => {
+          const day = byNumber.get(n);
+          return (
+            day && dayHasContent(day) && !day.imageKey && !imageFailures.has(n)
+          );
+        })
+      : [];
+    if (!imageQueue.length) break;
+    const ok = await drain(
+      calendarId,
+      imageQueue,
+      IMAGE_CONCURRENCY,
+      async (n) => {
+        // Re-read: the day may have been rewritten since the pass began.
+        const day = (await loadDays(calendarId)).find((d) => d.dayNumber === n);
+        if (!day || !dayHasContent(day) || day.imageKey) return;
+        try {
+          const image = await generateImageForDay(calendar, day);
+          await saveDayImage(calendarId, "generating", n, image, day);
+        } catch (error) {
+          imageFailures.set(n, error);
+          await heartbeat(calendarId);
+        }
+      },
+    );
+    if (!ok) return;
+  }
+
+  if (!textFailures.size && !imageFailures.size) {
     await markFinished(calendarId, "generating", "complete", null);
     return;
   }
-  const dayList = failures
-    .map((f) => f.dayNumber)
-    .sort((a, b) => a - b)
-    .join(", ");
-  const first = failures[0].error;
+  const list = (m: Map<number, unknown>) =>
+    [...m.keys()].sort((a, b) => a - b).join(", ");
+  const first = [...textFailures.values(), ...imageFailures.values()][0];
   const reason =
     first instanceof GenerationError
       ? first.message
       : "The AI service had trouble.";
+  const parts = [
+    textFailures.size ? `Days not written: ${list(textFailures)}.` : null,
+    imageFailures.size ? `Pictures not made: ${list(imageFailures)}.` : null,
+  ].filter(Boolean);
   logger.error(
-    { calendarId, days: dayList, err: first },
-    "calendar generation left days empty",
+    { calendarId, days: list(textFailures), images: list(imageFailures), err: first },
+    "calendar generation left work undone",
   );
   await markFinished(
     calendarId,
     "generating",
     "failed",
-    `${reason} Days not written: ${dayList}. Finished days were saved. Select “Generate remaining days” to try again.`,
+    `${reason} ${parts.join(" ")} Finished days were saved. Select “Finish the calendar” to try again.`,
   );
 }

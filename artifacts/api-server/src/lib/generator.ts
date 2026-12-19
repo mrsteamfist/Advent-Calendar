@@ -269,6 +269,7 @@ export function buildDayImagePrompt(
     "title" | "goal" | "type" | "artMode" | "theme" | "dayCount"
   >,
   day: GeneratedDayPayload,
+  dayNumber = 1,
 ): string {
   const text = (key: string) =>
     typeof day.content[key] === "string" ? (day.content[key] as string) : null;
@@ -285,7 +286,7 @@ export function buildDayImagePrompt(
         ? "Clear reference picture of the finished object on a plain background, showing its shape and parts."
         : "Warm, cozy, hand-drawn storybook illustration with soft paper texture.";
   return [
-    `An illustration for Day 1 of a ${calendar.dayCount}-day advent calendar called "${calendar.title}" (goal: ${calendar.goal}).`,
+    `An illustration for Day ${dayNumber} of a ${calendar.dayCount}-day advent calendar called "${calendar.title}" (goal: ${calendar.goal}).`,
     `Subject: ${subject}`,
     `Style: ${style} Mood inspired by the "${calendar.theme.name}" theme.`,
     "Strictly family-friendly. No text, letters, numbers, logos or watermarks.",

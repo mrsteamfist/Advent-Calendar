@@ -120,7 +120,7 @@ export function dayView(day: DayInput): DayView {
     return {
       layout: 'image-first',
       image: hasImage ? 'shown' : 'missing',
-      imageNote: hasImage ? null : 'This day’s picture hasn’t been made yet. For now, here’s the art direction.',
+      imageNote: hasImage ? null : 'This day’s picture isn’t ready yet. For now, here’s the art direction.',
       imageAlt: text(content.artPrompt) ?? title ?? 'Art for this day',
       // Titles are optional for art; show one when there is one.
       showTitle: Boolean(text(day.title)),
@@ -132,7 +132,7 @@ export function dayView(day: DayInput): DayView {
     return {
       layout: 'image-only',
       image: hasImage ? 'shown' : 'missing',
-      imageNote: hasImage ? null : 'This day’s reference picture hasn’t been made yet. For now, here’s what to build.',
+      imageNote: hasImage ? null : 'This day’s reference picture isn’t ready yet. For now, here’s what to build.',
       // The description is hidden when the picture shows, so it lives here.
       imageAlt: text(content.referenceDescription) ?? title ?? 'Build reference for this day',
       showTitle: Boolean(text(day.title)),
@@ -150,4 +150,43 @@ export function dayView(day: DayInput): DayView {
     showBody: Boolean(text(day.body)),
     sections,
   };
+}
+
+/** Art and Build need a picture for every day; other types don't. */
+export function needsEveryPicture(type: DayType): boolean {
+  return type === 'art' || type === 'build';
+}
+
+export type CalendarProgress = {
+  /** Days with text. */
+  written: number;
+  /** Days that still need text. */
+  daysLeft: number;
+  /** Pictures made, counted only for types that need one per day. */
+  pictures: number;
+  /** Written days still missing their picture (Art and Build only). */
+  picturesLeft: number;
+  /** Text plus pictures still to do. */
+  workLeft: number;
+  /** Total units of work (days, plus pictures for Art and Build). */
+  workTotal: number;
+  /** Every day written and, for Art/Build, pictured: ready to publish. */
+  ready: boolean;
+};
+
+/** How far a calendar has come, for progress bars, actions and publishing. */
+export function calendarProgress(
+  type: DayType,
+  dayCount: number,
+  days: { dayNumber: number; imageKey: string | null; written: boolean }[],
+): CalendarProgress {
+  const inRange = days.filter((d) => d.dayNumber >= 1 && d.dayNumber <= dayCount);
+  const written = inRange.filter((d) => d.written).length;
+  const pictured = needsEveryPicture(type);
+  const pictures = pictured ? inRange.filter((d) => d.imageKey).length : 0;
+  const picturesLeft = pictured ? inRange.filter((d) => d.written && !d.imageKey).length : 0;
+  const daysLeft = dayCount - written;
+  const workTotal = pictured ? dayCount * 2 : dayCount;
+  const workLeft = daysLeft + (pictured ? dayCount - pictures : 0);
+  return { written, daysLeft, pictures, picturesLeft, workLeft, workTotal, ready: workLeft === 0 };
 }

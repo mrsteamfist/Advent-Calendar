@@ -4,7 +4,7 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
-import { dayView, type DayInput, type DayView } from '@/lib/dayView';
+import { calendarProgress, dayView, needsEveryPicture, type DayInput, type DayView } from '@/lib/dayView';
 import './app.css';
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, CircleHelp, Clock3,
@@ -582,7 +582,9 @@ function CalendarPage() {
   const calendar = calendarQuery.data;
   const dayCount = calendar.dayCount;
   const contentDays = calendar.days.filter(hasDayContent).length;
-  const remaining = dayCount - contentDays;
+  const progress = calendarProgress(calendar.type, dayCount, calendar.days.map((d) => ({ dayNumber: d.dayNumber, imageKey: d.imageKey, written: hasDayContent(d) })));
+  const remaining = progress.daysLeft;
+  const pictured = needsEveryPicture(calendar.type);
   const generating = calendar.status === 'draft' && calendar.generationStatus === 'generating';
   const previewStage = inPreviewStage(calendar);
   const tileDays: TutorialDay[] = Array.from({ length: dayCount }, (_, index) => {
@@ -625,9 +627,13 @@ function CalendarPage() {
         <p className="small-muted" style={{ textAlign: 'left' }}>Theme: {calendar.theme.name} · {contentDays} of {dayCount} days written</p>
       </div>
       <div className="calendar-header-actions">
-        {calendar.status === 'draft' && remaining > 0 && !generating && !previewStage
+        {calendar.status === 'draft' && !progress.ready && !generating && !previewStage
           && <button type="button" className="btn" onClick={() => generateRemaining(calendar)} disabled={generateCalendar.isPending} data-testid="button-generate-remaining">
-              <WandSparkles size={15} aria-hidden="true" /> {remaining === dayCount ? `Write all ${dayCount} days` : `Write the remaining ${remaining} ${remaining === 1 ? 'day' : 'days'}`}
+              <WandSparkles size={15} aria-hidden="true" /> {remaining === dayCount
+                ? `Write all ${dayCount} days`
+                : remaining > 0
+                  ? 'Finish the calendar'
+                  : `Make the ${progress.picturesLeft} missing ${progress.picturesLeft === 1 ? 'picture' : 'pictures'}`}
             </button>}
         <button type="button" className="btn soft" onClick={deleteThisCalendar} disabled={deleteCalendar.isPending} data-testid="button-delete-calendar">
           {deleteCalendar.isPending ? 'Deleting…' : 'Delete calendar'}
@@ -635,15 +641,18 @@ function CalendarPage() {
       </div>
     </div>
     {generating && <div className="generation-progress" data-testid="status-generation-progress">
-      <p className="generation-progress-text" role="status" aria-live="polite"><WandSparkles size={14} aria-hidden="true" /> Writing your days… {contentDays} of {dayCount} done</p>
-      <div className="generation-progress-track" role="progressbar" aria-label="Days written" aria-valuemin={0} aria-valuemax={dayCount} aria-valuenow={contentDays}><span style={{ width: `${Math.round((contentDays / dayCount) * 100)}%` }} /></div>
-      <p className="small-muted" style={{ textAlign: 'left' }}>Finished days open as they arrive. You can leave this page and come back; we’ll keep writing.</p>
+      <p className="generation-progress-text" role="status" aria-live="polite"><WandSparkles size={14} aria-hidden="true" /> {pictured
+        ? `Making your days… ${contentDays} of ${dayCount} written · ${progress.pictures} of ${dayCount} pictures`
+        : `Writing your days… ${contentDays} of ${dayCount} done`}</p>
+      <div className="generation-progress-track" role="progressbar" aria-label={pictured ? 'Days and pictures made' : 'Days written'} aria-valuemin={0} aria-valuemax={progress.workTotal} aria-valuenow={progress.workTotal - progress.workLeft}><span style={{ width: `${Math.round(((progress.workTotal - progress.workLeft) / progress.workTotal) * 100)}%` }} /></div>
+      <p className="small-muted" style={{ textAlign: 'left' }}>{pictured ? 'Pictures follow the writing, a couple at a time. ' : ''}Finished days open as they arrive. You can leave this page and come back; we’ll keep going.</p>
     </div>}
     {deleteError && <div className="form-error" role="alert">{deleteError}</div>}
     {!previewStage && calendar.status === 'draft' && calendar.generationStatus === 'failed' && calendar.generationError && <div className="form-error" role="alert" data-testid="alert-generate-error">{calendar.generationError}</div>}
     {retryError && <div className="form-error" role="alert">{retryError}</div>}
     {calendar.status === 'published' && calendar.shareToken && <SharePanel title={calendar.title} shareToken={calendar.shareToken} />}
-    {calendar.status === 'draft' && remaining === 0 && <PublishPanel calendar={calendar} />}
+    {calendar.status === 'draft' && progress.ready && <PublishPanel calendar={calendar} />}
+    {calendar.status === 'draft' && !previewStage && !generating && remaining === 0 && progress.picturesLeft > 0 && <p className="day-image-note" role="note" data-testid="note-pictures-needed">Every day needs its picture before you can publish. {progress.picturesLeft} {progress.picturesLeft === 1 ? 'is' : 'are'} still missing.</p>}
     {previewStage && <PreviewPanel
       calendar={calendar}
       onAccept={() => generateRemaining(calendar)}
@@ -665,7 +674,15 @@ function CalendarDayEntry() {
   const dayNumber = Number(params.dayNumber);
   const account = useGetMe({ query: { retry: false } });
   const calendarQuery = useGetCalendar(params.calendarId, {
-    query: { enabled: Boolean(account.data), retry: false },
+    query: {
+      enabled: Boolean(account.data),
+      retry: false,
+      // Pictures land in the background; keep the page current while they do.
+      refetchInterval: (query) => {
+        const status = query.state.data?.generationStatus;
+        return status === 'previewing' || status === 'generating' ? GENERATION_POLL_MS : false;
+      },
+    },
   });
   const queryClient = useQueryClient();
   const generateDay = useGenerateCalendarDay();
@@ -747,7 +764,7 @@ function CalendarDayEntry() {
             >
               <WandSparkles size={15} />
               {generateDay.isPending
-                ? `Writing Day ${dayNumber}…`
+                ? needsEveryPicture(calendar.type) ? `Writing Day ${dayNumber} and its picture…` : `Writing Day ${dayNumber}…`
                 : dayPopulated ? `Rewrite Day ${dayNumber}` : `Write Day ${dayNumber}`}
             </button>
             <span className="small-muted" style={{ textAlign: 'left', margin: 0 }}>

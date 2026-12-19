@@ -84,9 +84,29 @@ Status labels used below:
   lists what each type's day must contain; the generator rejects output that
   lacks it, so the run retries instead of saving a mismatched day. The
   website lays out each type with `advent-calendar-prototype/src/lib/dayView.ts`
-  (pure, unit-tested). Art and Build days after Day 1 have no image yet: the
-  page labels that, and the tests mark it `todo` (see the product design's
-  "Known gap").
+  (pure, unit-tested).
+- **Art/Build pictures for every day (2026-12-19).** No schema change; it
+  reuses `day_images` and `calendar_days.image_key`.
+  - `runGeneration` (`lib/calendarGeneration.ts`) writes missing text, then,
+    for `art`/`build` only, makes a picture for each written day without one
+    (`IMAGE_CONCURRENCY = 2`, 3 tries per picture). The work list is re-read
+    from the database on every pass, so a resumed run (stale heartbeat, at
+    boot or on load) does only what is missing and picks up a day rewritten
+    mid-run. Failed days are skipped for the rest of the run, then reported:
+    `Days not written: …` / `Pictures not made: …`.
+  - A picture is attached only if the day still has none and its text is
+    unchanged since the picture was started, so a stale picture never lands
+    and duplicate runs can't replace one; `day_images` is one row per day.
+  - `POST /calendars/:id/days/:n/generate` on Art/Build makes the new
+    picture in the same request (so a preview-stage rewrite doesn't start the
+    whole calendar). If it fails, the text is saved with no picture.
+  - `POST /calendars/:id/publish` returns `400 missing_images` (with the day
+    list) for an Art/Build draft missing any picture.
+  - Image prompts name the day (`Day N of a M-day …`) and use the day's art
+    or build description.
+  - Storage note: pictures are base64 PNGs in Postgres until object storage
+    exists, roughly 1-2 MB each, so a 24-day Art/Build calendar is about
+    25-50 MB. Watch the dev database size.
 - **Fixed (2026-12-18):** the "write the rest" run could ask the AI for
   "Day undefined" near the end of the queue (a worker checked the queue
   length, awaited, then shifted). Workers now take a day before awaiting.

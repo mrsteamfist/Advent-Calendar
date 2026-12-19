@@ -166,12 +166,25 @@ These formats are included in the prototype's calendar-type dropdown:
 - **Build:** One image-only reference per day for an object someone can model or
   make. The user creates the 3D model separately; no 3D model or STL is produced.
 
-**Known gap (2026-12-18):** only the Day 1 preview gets a picture. Art and
-Build days after Day 1 have their art direction / build description but no
-image yet. The day page says so ("This day's picture hasn't been made yet")
-instead of passing the text off as the entry, and the tests list this as a
-to-do, not a pass. Making every Art/Build day's image needs object storage
-and a per-day image cost decision.
+**Every Art and Build day has its picture (2026-12-19, owner decision to ship
+all seven formats).** Art days get a generated coloring page (or standalone
+image) and Build days a reference picture, for every day of 12- and 24-day
+calendars. The approved Day 1 preview picture is kept as Day 1. Text-first
+types (Prompt, Recipe, Quiz, Challenge, Mini-lesson) keep a Day 1 preview
+picture only; no other pictures are made for them.
+
+- Pictures follow the writing, at most two at a time, and progress shows
+  days written and pictures made.
+- A picture that fails is reported by day ("Pictures not made: 5, 12").
+  "Finish the calendar" / "Make the missing pictures" makes only what is
+  missing, never rewriting saved days.
+- Rewriting one Art/Build day makes a new picture from the new text. If that
+  picture fails, the text is kept and the picture can be made later.
+- An Art or Build draft can't be published until every day has its picture,
+  including older drafts made before this; nothing is backfilled
+  automatically, the owner starts it. Already-published calendars are
+  unchanged (published content is fixed).
+- Pictures open with their day on the share link, never earlier.
 
 Each type's required content is checked on the server before a day is saved
 (recipe: ingredients and steps; quiz: question and answer; challenge: steps

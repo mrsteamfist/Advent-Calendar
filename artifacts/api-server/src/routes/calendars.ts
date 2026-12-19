@@ -33,12 +33,16 @@ import {
   ensureCalendarGeneration,
   startCalendarGeneration,
 } from "../lib/calendarGeneration";
+import { typeIsImageFirst } from "../lib/dayContent.ts";
 import {
+  buildDayImagePrompt,
   flattenGeneratedDayForModeration,
   generateCalendarDayContent,
+  generateDayImage,
   GenerationError,
+  type GeneratedImage,
 } from "../lib/generator";
-import { loadCurrentDayImage } from "../lib/dayImages";
+import { loadCurrentDayImage, storeDayImage } from "../lib/dayImages";
 import { parseOrReject, sendError } from "../lib/http";
 import { logger } from "../lib/logger";
 import { moderateText, ModerationUnavailableError } from "../lib/moderation.ts";
@@ -539,6 +543,24 @@ router.post(
     );
     if (!outputAllowed) return;
 
+    // Art and Build days need their picture: make it from the new text now,
+    // so the rewrite never leaves a stale image. If it fails, the text is
+    // still saved and the missing picture can be retried ("Finish the
+    // calendar"); publishing waits for it.
+    let image: GeneratedImage | null = null;
+    if (typeIsImageFirst(calendar.type)) {
+      try {
+        image = await generateDayImage(
+          buildDayImagePrompt(calendar, generated, params.dayNumber),
+        );
+      } catch (error) {
+        logger.warn(
+          { err: error, calendarId: calendar.id, dayNumber: params.dayNumber },
+          "rewritten day's image failed",
+        );
+      }
+    }
+
     const outcome = await db.transaction(async (tx) => {
       const [locked] = await tx
         .select()
@@ -564,6 +586,7 @@ router.post(
           ),
         );
       await deleteDayImage(tx, locked.id, params.dayNumber);
+      if (image) await storeDayImage(tx, locked.id, params.dayNumber, image);
       await tx
         .update(calendarsTable)
         .set({ updatedAt: new Date() })
@@ -632,7 +655,15 @@ router.post("/calendars/:calendarId/publish", async (req, res) => {
       const d = days.find((x) => x.dayNumber === n);
       return !d || !dayHasContent(d);
     });
-    if (empty.length) return { empty } as const;
+    if (empty.length) return { problem: "incomplete_days", days: empty } as const;
+    if (typeIsImageFirst(calendar.type)) {
+      const missingImages = dayNumbers(calendar.dayCount).filter(
+        (n) => !days.find((x) => x.dayNumber === n)?.imageKey,
+      );
+      if (missingImages.length) {
+        return { problem: "missing_images", days: missingImages } as const;
+      }
+    }
 
     await tx
       .update(calendarsTable)
@@ -657,12 +688,19 @@ router.post("/calendars/:calendarId/publish", async (req, res) => {
       "calendar_published",
       "This calendar is already published.",
     );
-  } else if ("empty" in outcome) {
+  } else if ("problem" in outcome && outcome.problem === "incomplete_days") {
     sendError(
       res,
       400,
       "incomplete_days",
-      `Every day needs content before publishing. Empty days: ${outcome.empty.join(", ")}.`,
+      `Every day needs content before publishing. Empty days: ${outcome.days.join(", ")}.`,
+    );
+  } else if ("problem" in outcome) {
+    sendError(
+      res,
+      400,
+      "missing_images",
+      `Every day needs its picture before publishing. Missing pictures: ${outcome.days.join(", ")}. Select “Finish the calendar” to make them.`,
     );
   } else {
     res.json(PublishCalendarResponse.parse(outcome));

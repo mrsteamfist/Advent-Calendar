@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayView, type DayInput, type DayType } from './dayView.ts';
+import { calendarProgress, dayView, needsEveryPicture, type DayInput, type DayType } from './dayView.ts';
 
 const base = { title: 'A small step', body: 'Two sentences about today.', imageKey: null };
 
@@ -77,12 +77,12 @@ describe('dayView: each type shows its own content', () => {
   });
 });
 
-describe('dayView: image-first days without a picture (known gap after Day 1)', () => {
+describe('dayView: Art/Build days whose picture is still missing', () => {
   for (const type of ['art', 'build'] as const) {
     it(`${type} says its picture is missing instead of passing as text-only`, () => {
       const view = dayView(days[type]);
       assert.equal(view.image, 'missing');
-      assert.match(view.imageNote ?? '', /hasn’t been made yet/);
+      assert.match(view.imageNote ?? '', /isn’t ready yet/);
       assert.equal(view.showBody, true, 'the text stands in, labeled as such');
       assert.ok(view.sections.length > 0);
     });
@@ -109,5 +109,50 @@ describe('dayView: robustness', () => {
 
   it('ignores fields from other types', () => {
     assert.deepEqual(labels({ ...days.challenge, content: { ingredients: ['x'], steps: ['Go'] } }), ['Steps']);
+  });
+});
+
+describe('calendarProgress', () => {
+  const days = (count: number, written: number, pictured: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      dayNumber: i + 1,
+      written: i < written,
+      imageKey: i < pictured ? `img-${i + 1}` : null,
+    }));
+
+  it('counts pictures for Art and Build only', () => {
+    for (const type of ['art', 'build'] as const) assert.equal(needsEveryPicture(type), true);
+    for (const type of ['prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson'] as const) {
+      assert.equal(needsEveryPicture(type), false);
+    }
+  });
+
+  it('is ready for a text-first type once every day is written, picture or not', () => {
+    const p = calendarProgress('recipe', 12, days(12, 12, 1));
+    assert.deepEqual(p, { written: 12, daysLeft: 0, pictures: 0, picturesLeft: 0, workLeft: 0, workTotal: 12, ready: true });
+  });
+
+  it('waits for every picture on a 12-day Art calendar, final day included', () => {
+    const p = calendarProgress('art', 12, days(12, 12, 11));
+    assert.equal(p.ready, false);
+    assert.equal(p.picturesLeft, 1);
+    assert.equal(p.workLeft, 1);
+    assert.equal(calendarProgress('art', 12, days(12, 12, 12)).ready, true);
+  });
+
+  it('tracks text and pictures together on a 24-day Build calendar', () => {
+    const p = calendarProgress('build', 24, days(24, 10, 4));
+    assert.equal(p.written, 10);
+    assert.equal(p.daysLeft, 14);
+    assert.equal(p.pictures, 4);
+    assert.equal(p.picturesLeft, 6, 'written days without a picture');
+    assert.equal(p.workTotal, 48);
+    assert.equal(p.workLeft, 14 + 20);
+  });
+
+  it('ignores rows past the calendar length', () => {
+    const p = calendarProgress('art', 12, days(24, 24, 24));
+    assert.equal(p.written, 12);
+    assert.equal(p.ready, true);
   });
 });

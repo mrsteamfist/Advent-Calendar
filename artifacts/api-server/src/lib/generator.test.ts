@@ -64,6 +64,11 @@ describe("buildDayImagePrompt", () => {
     assert.match(prompt, /reference picture of the finished object/);
   });
 
+  it("names the day it is for", () => {
+    assert.match(buildDayImagePrompt(calendar, day), /Day 1 of a 24-day/);
+    assert.match(buildDayImagePrompt({ ...calendar, dayCount: 12 }, day, 12), /Day 12 of a 12-day/);
+  });
+
   it("names the calendar's length", () => {
     assert.match(buildDayImagePrompt({ ...calendar, dayCount: 12 }, day), /12-day/);
     assert.match(buildDayImagePrompt(calendar, day), /24-day/);

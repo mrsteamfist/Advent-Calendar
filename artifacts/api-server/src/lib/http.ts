@@ -16,6 +16,7 @@ export type ErrorCode =
   | "validation_error"
   | "calendar_published"
   | "incomplete_days"
+  | "missing_images"
   | "free_calendar_limit"
   | "paid_calendar_limit"
   | "generation_interval"
