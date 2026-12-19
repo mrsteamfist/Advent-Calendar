@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { Calendar, CalendarDay } from "@workspace/db";
-import { toShared } from "./serialize.ts";
+import { inPreviewStage, toShared } from "./serialize.ts";
 
 const calendar = {
   id: "c1",
@@ -75,5 +75,33 @@ describe("toShared", () => {
     assert.ok(!("ownerId" in shared));
     assert.ok(!("shareToken" in shared));
     assert.ok(!("id" in shared));
+  });
+});
+
+describe("inPreviewStage", () => {
+  const empty: CalendarDay[] = days.map((d) => ({
+    ...d,
+    title: null,
+    body: null,
+    imageKey: null,
+    content: {},
+  }));
+
+  it("is true for an empty calendar and for one with only Day 1", () => {
+    assert.equal(inPreviewStage(empty), true);
+    assert.equal(
+      inPreviewStage(empty.map((d) => (d.dayNumber === 1 ? days[0] : d))),
+      true,
+    );
+  });
+
+  it("is false once any other day has content", () => {
+    assert.equal(inPreviewStage(days), false);
+    assert.equal(
+      inPreviewStage(
+        empty.map((d) => (d.dayNumber === 24 ? { ...d, content: { a: "b" } } : d)),
+      ),
+      false,
+    );
   });
 });

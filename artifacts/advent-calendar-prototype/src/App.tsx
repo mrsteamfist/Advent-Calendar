@@ -7,7 +7,7 @@ import NotFound from '@/pages/not-found';
 import './app.css';
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, CircleHelp, Clock3,
-  Copy, Gift, LockKeyhole, Send, Share2, Sparkles, Users, WandSparkles, Leaf, ShieldCheck,
+  Copy, Gift, LockKeyhole, Send, Share2, Sparkles, Users, WandSparkles, ShieldCheck,
 } from 'lucide-react';
 import {
   getGetCalendarQueryKey,
@@ -17,6 +17,7 @@ import {
   useDeleteCalendar,
   useGenerateCalendar,
   useGenerateCalendarDay,
+  usePreviewCalendar,
   useGetCalendar,
   useGetMe,
   useGetSharedCalendar,
@@ -49,8 +50,6 @@ type CalendarDraft = {
   progressiveDifficulty: boolean; theme: string;
 };
 type ActivityKind = 'Art' | 'Build' | 'Prompt' | 'Recipe' | 'Quiz' | 'Challenge' | 'Mini-lesson';
-type SampleKey = 'gentle' | 'curious' | 'focused';
-type Sample = { label: string; title: string; body: string; extra?: string };
 
 const tutorialCalendarId = 'advent-calendar-creator';
 const days: TutorialDay[] = [
@@ -107,6 +106,22 @@ function calendarTypeLabel(type: ApiCalendarType): string {
 
 function hasDayContent(day: ApiCalendarDetail['days'][number]): boolean {
   return Boolean(day.title?.trim() || day.body?.trim() || day.imageKey || Object.keys(day.content ?? {}).length);
+}
+
+/** Still at the preview stage: nothing but Day 1 has been written. */
+function inPreviewStage(calendar: ApiCalendarDetail): boolean {
+  return calendar.status === 'draft'
+    && calendar.generationStatus !== 'generating'
+    && calendar.days.every((day) => day.dayNumber === 1 || !hasDayContent(day));
+}
+
+/** Image URLs carry the image key so a new image is never served from cache. */
+function ownerDayImageUrl(calendarId: string, dayNumber: number, imageKey: string): string {
+  return `/api/calendars/${calendarId}/days/${dayNumber}/image?v=${encodeURIComponent(imageKey)}`;
+}
+
+function sharedDayImageUrl(shareToken: string, dayNumber: number, imageKey: string): string {
+  return `/api/shared/${shareToken}/days/${dayNumber}/image?v=${encodeURIComponent(imageKey)}`;
 }
 
 function LoadingPage({ message = 'Loading your calendars…' }: { message?: string }) {
@@ -218,7 +233,7 @@ function Dashboard() {
           <div className="owned-info">
             <span className="tagline">{calendarTypeLabel(calendar.type)} · {calendar.theme.name}</span><h3>{calendar.title}</h3>
             <p>{calendar.goal}</p>
-            <div className="owned-meta"><span><BookOpen size={14} /> 24 days</span><span><Clock3 size={14} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : calendar.generationStatus === 'generating' ? 'Writing days…' : 'Draft'}</span><span>{calendar.status === 'published' ? 'Published' : 'Not published'}</span></div>
+            <div className="owned-meta"><span><BookOpen size={14} /> 24 days</span><span><Clock3 size={14} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : calendar.generationStatus === 'generating' ? 'Writing days…' : calendar.generationStatus === 'previewing' ? 'Making preview…' : calendar.generationStatus === 'preview_ready' ? 'Preview ready' : 'Draft'}</span><span>{calendar.status === 'published' ? 'Published' : 'Not published'}</span></div>
           </div>
         </Link>
         {calendar.shareToken && <div className="calendar-share-actions"><CopyShareLinkButton shareToken={calendar.shareToken} label="Copy share link" /><a className="text-link calendar-share-link" href={`/share/${calendar.shareToken}`} data-testid={`link-share-${calendar.id}`}>Open public page <ArrowRight size={14} /></a></div>}
@@ -465,6 +480,50 @@ function PublishPanel({ calendar }: { calendar: ApiCalendarDetail }) {
   </section>;
 }
 
+/** Day 1 preview: shown while it is written, then accepted or retried. */
+function PreviewPanel({ calendar, onAccept, onRetry, busy }: {
+  calendar: ApiCalendarDetail;
+  onAccept: () => void;
+  onRetry: () => void;
+  busy: boolean;
+}) {
+  const day1 = calendar.days.find((day) => day.dayNumber === 1);
+  const ready = calendar.generationStatus === 'preview_ready' && day1 && hasDayContent(day1);
+  if (calendar.generationStatus === 'previewing') {
+    return <section className="preview-stage" role="status" data-testid="status-preview-writing">
+      <p className="eyebrow">Your Day 1 preview</p>
+      <div className="generation-progress-text"><WandSparkles size={14} /> Writing Day 1 and painting its picture… this can take up to a minute.</div>
+      <p className="small-muted" style={{ textAlign: 'left' }}>Everything is checked for NSFW and harmful content first. You can leave this page; the preview keeps going.</p>
+    </section>;
+  }
+  if (!ready || !day1) {
+    return <section className="preview-stage" data-testid="panel-preview-failed">
+      <p className="eyebrow">Your Day 1 preview</p>
+      <div className="form-error" role="alert">{calendar.generationError ?? 'The preview could not be made.'}</div>
+      <div className="preview-actions"><button type="button" className="btn" onClick={onRetry} disabled={busy} data-testid="button-retry-preview"><WandSparkles size={15} /> Try again</button></div>
+    </section>;
+  }
+  return <section className="preview-stage" data-testid="panel-preview-ready">
+    <p className="eyebrow">Your Day 1 preview</p>
+    <h2 className="preview-stage-title">Do you like this first day?</h2>
+    <p className="body-copy">If you keep it, it becomes Day 1 and AI writes the other 23 days to match. Or try again for a different Day 1.</p>
+    <div className="preview-paper">
+      <div className="preview-paper-top"><span>YOUR DAY ONE</span><span>01 / 24</span></div>
+      {day1.imageKey && <img className="preview-image" src={ownerDayImageUrl(calendar.id, 1, day1.imageKey)} alt={`Illustration for ${day1.title ?? 'Day 1'}`} data-testid="img-preview" />}
+      <div className="preview-copy">
+        <h2>{day1.title}</h2>
+        {day1.body && <p>{day1.body}</p>}
+        <DayContentDetails content={day1.content} />
+      </div>
+    </div>
+    {calendar.generationError && <p className="small-muted" style={{ textAlign: 'left' }} data-testid="note-preview">{calendar.generationError}</p>}
+    <div className="preview-actions">
+      <button type="button" className="btn" onClick={onAccept} disabled={busy} data-testid="button-generate-rest"><Sparkles size={15} /> Generate the rest of the calendar</button>
+      <button type="button" className="btn soft" onClick={onRetry} disabled={busy} data-testid="button-retry-preview"><WandSparkles size={15} /> Try again</button>
+    </div>
+  </section>;
+}
+
 /** How often the calendar page checks on server-side generation. */
 const GENERATION_POLL_MS = 3000;
 
@@ -476,7 +535,10 @@ function CalendarPage() {
       enabled: Boolean(account.data),
       retry: false,
       // The server writes the days; poll until it is done.
-      refetchInterval: (query) => (query.state.data?.generationStatus === 'generating' ? GENERATION_POLL_MS : false),
+      refetchInterval: (query) => {
+        const status = query.state.data?.generationStatus;
+        return status === 'previewing' || status === 'generating' ? GENERATION_POLL_MS : false;
+      },
     },
   });
   const queryClient = useQueryClient();
@@ -490,19 +552,30 @@ function CalendarPage() {
 
   // Refresh the dashboard list once a run finishes.
   useEffect(() => {
-    if (generationStatus === 'generating') wasGenerating.current = true;
+    if (generationStatus === 'generating' || generationStatus === 'previewing') wasGenerating.current = true;
     else if (wasGenerating.current) {
       wasGenerating.current = false;
       void queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() });
     }
   }, [generationStatus, queryClient]);
 
-  /** Ask the server to write every empty day again after a failed run. */
+  const previewCalendar = usePreviewCalendar();
+
+  /** Accept the preview (or retry a failed run): the server writes every empty day. */
   const generateRemaining = (calendar: ApiCalendarDetail) => {
     setRetryError('');
     generateCalendar.mutate({ calendarId: calendar.id }, {
       onSuccess: (updated) => queryClient.setQueryData(getGetCalendarQueryKey(calendar.id), updated),
       onError: (error) => setRetryError(getErrorMessage(error, 'Generation could not be started. Try again.')),
+    });
+  };
+
+  /** Throw away the Day 1 preview and write a new one. */
+  const retryPreview = (calendar: ApiCalendarDetail) => {
+    setRetryError('');
+    previewCalendar.mutate({ calendarId: calendar.id }, {
+      onSuccess: (updated) => queryClient.setQueryData(getGetCalendarQueryKey(calendar.id), updated),
+      onError: (error) => setRetryError(getErrorMessage(error, 'A new preview could not be started. Try again.')),
     });
   };
 
@@ -517,6 +590,7 @@ function CalendarPage() {
   const contentDays = calendar.days.filter(hasDayContent).length;
   const remaining = 24 - contentDays;
   const generating = calendar.status === 'draft' && calendar.generationStatus === 'generating';
+  const previewStage = inPreviewStage(calendar);
   const tileDays: TutorialDay[] = Array.from({ length: 24 }, (_, index) => {
     const dayNumber = index + 1;
     const day = calendar.days.find((candidate) => candidate.dayNumber === dayNumber);
@@ -557,7 +631,7 @@ function CalendarPage() {
         <p className="small-muted" style={{ textAlign: 'left' }}>Theme: {calendar.theme.name} · {contentDays} of 24 days have content</p>
       </div>
       <div className="calendar-header-actions">
-        {calendar.status === 'draft' && remaining > 0 && !generating
+        {calendar.status === 'draft' && remaining > 0 && !generating && !previewStage
           && <button type="button" className="btn" onClick={() => generateRemaining(calendar)} disabled={generateCalendar.isPending} data-testid="button-generate-remaining">
               <WandSparkles size={15} /> {remaining === 24 ? 'Generate all 24 days' : `Generate remaining days (${remaining})`}
             </button>}
@@ -572,18 +646,23 @@ function CalendarPage() {
       <p className="small-muted" style={{ textAlign: 'left' }}>Each day is checked for NSFW and harmful content before it is saved. You can open finished days while the rest are written, or leave this page; writing continues on our side.</p>
     </div>}
     {deleteError && <div className="form-error" role="alert">{deleteError}</div>}
-    {calendar.status === 'draft' && calendar.generationStatus === 'failed' && calendar.generationError && <div className="form-error" role="alert" data-testid="alert-generate-error">{calendar.generationError}</div>}
+    {!previewStage && calendar.status === 'draft' && calendar.generationStatus === 'failed' && calendar.generationError && <div className="form-error" role="alert" data-testid="alert-generate-error">{calendar.generationError}</div>}
     {retryError && <div className="form-error" role="alert">{retryError}</div>}
     {calendar.status === 'published' && calendar.shareToken && <SharePanel title={calendar.title} shareToken={calendar.shareToken} />}
     {calendar.status === 'draft' && remaining === 0 && <PublishPanel calendar={calendar} />}
-    {calendar.status === 'draft' && contentDays === 0 && !generating && <div className="empty-state draft-empty"><strong>This draft is saved to your account.</strong><br />Select <strong>Generate all 24 days</strong> to have AI write the whole calendar.</div>}
-    <section className="calendar-board" aria-label="24-day Advent calendar">
+    {previewStage && <PreviewPanel
+      calendar={calendar}
+      onAccept={() => generateRemaining(calendar)}
+      onRetry={() => retryPreview(calendar)}
+      busy={generateCalendar.isPending || previewCalendar.isPending}
+    />}
+    {!previewStage && <section className="calendar-board" aria-label="24-day Advent calendar">
         <div className="board-head"><div><span className="board-kicker">Your calendar</span><strong>One small step at a time</strong></div><span className="opened-pill"><Clock3 size={13} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : 'Draft'}</span></div>
         <div className="days-grid">{tileDays.map((day) => <DayTile key={day.dayNumber} day={day} onOpen={() => {
           if (day.state !== 'locked') setLocation(`/calendar/${calendar.id}/day/${day.dayNumber}`);
         }} />)}</div>
         <div className="board-foot"><span>{calendar.status === 'published' ? `Day 1: ${calendar.startDate ?? 'not set'}` : 'Draft content is visible only to you.'}</span><strong>{calendar.timeZone}</strong></div>
-      </section>
+      </section>}
   </main></Shell>;
 }
 
@@ -647,7 +726,7 @@ function CalendarDayEntry() {
       <h1>{day.title || `Day ${dayNumber}`}</h1>
       {day.body ? <p className="body-copy">{day.body}</p> : <p className="body-copy">This day has not been written yet.</p>}
       <DayContentDetails content={day.content} />
-      {day.imageKey && <p className="small-muted" style={{ textAlign: 'left' }}>Image reference: {day.imageKey}</p>}
+      {day.imageKey && <img className="day-entry-image" src={ownerDayImageUrl(calendar.id, dayNumber, day.imageKey)} alt={`Illustration for ${day.title ?? `Day ${dayNumber}`}`} />}
       {calendar.status === 'draft' && (
         <section className="day-generator-box" aria-label={`Generate Day ${dayNumber}`}>
           <label className="detail-label" htmlFor="day-instructions" style={{ marginTop: 0 }}>
@@ -752,51 +831,23 @@ function SharedDayEntry() {
       <p className="eyebrow">A small step, just for today</p>
       <h1>{day.title || `Day ${dayNumber}`}</h1>
       <p className="body-copy">{day.body || 'This day has no text entry.'}</p>
+      {day.imageKey && <img className="day-entry-image" src={sharedDayImageUrl(params.shareToken, dayNumber, day.imageKey)} alt={`Illustration for ${day.title ?? `Day ${dayNumber}`}`} />}
       <DayContentDetails content={day.content} />
       <div className="entry-actions"><Link href={`/share/${params.shareToken}`} className="btn soft"><ArrowLeft size={15} /> Return to calendar</Link></div>
     </div></article>
   </main></div>;
 }
 
-const typeConfig: Record<ActivityKind, { detailLabel: string; detail: string; format: string; description: string; samples: Record<SampleKey, Sample> }> = {
-  Art: { detailLabel: 'What should the art show?', detail: 'A winter woodland scene', format: 'IMAGE-FIRST ENTRY', description: 'Choose a coloring page or a finished standalone image. A title is optional.', samples: {
-    gentle: { label: 'Coloring page', title: 'A tiny winter fox', body: 'An image-only coloring page; a title is optional.' },
-    curious: { label: 'Quiet scene', title: 'A quiet snowy forest', body: 'Standalone image; no extra activity is implied.' },
-    focused: { label: 'Woodland', title: 'Woodland friends', body: 'A printable coloring-page style image.' },
-  } },
-  Build: { detailLabel: 'What should the build images inspire?', detail: 'Small winter-inspired objects someone could make', format: 'IMAGE-ONLY BUILD REFERENCE', description: 'Each day shows an image reference. The app does not create a 3D model or STL file.', samples: {
-    gentle: { label: 'Pocket planter', title: 'Pocket planter', body: 'A reference image for an object to model or make.' },
-    curious: { label: 'Cable holder', title: 'Cable holder', body: 'A reference image only. Make the model separately.' },
-    focused: { label: 'Window ornament', title: 'Window ornament', body: 'An object reference; no model or STL is generated.' },
-  } },
-  Prompt: { detailLabel: 'What should each day’s prompt invite?', detail: 'Notice one small thing that made today better', format: 'SHORT TEXT + SOFT BACKGROUND', description: 'A few thoughtful words over a subtle, low-contrast background.', samples: {
-    gentle: { label: 'Gentle start', title: 'What felt like a small win today?', body: 'A few words are enough. Let the day settle before you answer.' },
-    curious: { label: 'A little stretch', title: 'What would you like to make more room for?', body: 'Name one thing you want to carry into tomorrow.' },
-    focused: { label: 'More focused', title: 'What changed when you kept showing up?', body: 'Notice a detail you might have missed at the start.' },
-  } },
-  Recipe: { detailLabel: 'What kind of recipes should appear?', detail: 'Easy, cozy winter breakfasts', format: 'IMAGE + RECIPE', description: 'Pair an image with ingredients and steps; some days may be text-only.', samples: {
-    gentle: { label: 'Simple', title: 'Warm apple porridge', body: 'Oats simmered with apple, cinnamon, and a little maple.', extra: '15 min · 5 ingredients · ingredients and steps' },
-    curious: { label: 'A little more', title: 'Crisp-edged potato cakes', body: 'Grated potato, herbs, and a hot pan make a cozy breakfast.', extra: '25 min · 7 ingredients · ingredients and steps' },
-    focused: { label: 'Weekend recipe', title: 'Spiced pear loaf', body: 'A tender loaf with ripe pears, warm spice, and a crunchy oat top.', extra: '50 min · 9 ingredients · ingredients and steps' },
-  } },
-  Quiz: { detailLabel: 'What should the quiz cover?', detail: 'Everyday nature and winter traditions', format: 'QUESTION + ANSWER REVEAL', description: 'A question appears first, followed by a fixed answer and explanation.', samples: {
-    gentle: { label: 'One question', title: 'Which birds stay through winter?', body: 'A small question to make you look twice at the world outside.', extra: 'Answer and explanation included' },
-    curious: { label: 'A little stretch', title: 'Why do some leaves change color?', body: 'Choose an answer, then reveal the short explanation.', extra: 'Answer and explanation included' },
-    focused: { label: 'More to think about', title: 'How do animals prepare for winter?', body: 'Connect a few clues before checking the answer.', extra: 'Answer and explanation included' },
-  } },
-  Challenge: { detailLabel: 'What should each day ask someone to try?', detail: 'Small creative exercises that fit into a few minutes', format: 'TASK + COMPLETION CUE', description: 'A concrete action with a few clear steps or constraints.', samples: {
-    gentle: { label: 'Small first step', title: 'Make something from three lines', body: 'Use only three lines. Turn them into a tiny drawing, pattern, or idea.', extra: 'One small task' },
-    curious: { label: 'Try a new way', title: 'Change one everyday routine', body: 'Pick one small habit and try doing it in a different order today.', extra: 'One small task' },
-    focused: { label: 'Build on it', title: 'Combine two things you learned', body: 'Use two ideas from earlier days to make one small finished thing.', extra: 'One small task' },
-  } },
-  'Mini-lesson': { detailLabel: 'What should the mini-lessons teach?', detail: 'One useful idea about how plants grow', format: 'IDEA + EXAMPLE', description: 'A short explanation with an example and an optional source.', samples: {
-    gentle: { label: 'One idea', title: 'Plants lean toward light', body: 'A shoot can grow toward a light source. This response is called phototropism.', extra: 'Example: turn a plant' },
-    curious: { label: 'Add an example', title: 'Roots follow water', body: 'Roots can grow toward moisture in the soil, helping a plant find what it needs.', extra: 'Example: follow the damp soil' },
-    focused: { label: 'Connect the ideas', title: 'Leaves help make food', body: 'Leaves use light, water, and carbon dioxide to make sugars the plant can use.', extra: 'Example: trace the ingredients' },
-  } },
+const typeConfig: Record<ActivityKind, { detailLabel: string; detail: string; format: string; description: string }> = {
+  Art: { detailLabel: 'What should the art show?', detail: 'A winter woodland scene', format: 'IMAGE-FIRST ENTRY', description: 'Choose a coloring page or a finished standalone image. A title is optional.' },
+  Build: { detailLabel: 'What should the build images inspire?', detail: 'Small winter-inspired objects someone could make', format: 'IMAGE-ONLY BUILD REFERENCE', description: 'Each day shows an image reference. The app does not create a 3D model or STL file.' },
+  Prompt: { detailLabel: 'What should each day’s prompt invite?', detail: 'Notice one small thing that made today better', format: 'SHORT TEXT + SOFT BACKGROUND', description: 'A few thoughtful words over a subtle, low-contrast background.' },
+  Recipe: { detailLabel: 'What kind of recipes should appear?', detail: 'Easy, cozy winter breakfasts', format: 'IMAGE + RECIPE', description: 'Pair an image with ingredients and steps; some days may be text-only.' },
+  Quiz: { detailLabel: 'What should the quiz cover?', detail: 'Everyday nature and winter traditions', format: 'QUESTION + ANSWER REVEAL', description: 'A question appears first, followed by a fixed answer and explanation.' },
+  Challenge: { detailLabel: 'What should each day ask someone to try?', detail: 'Small creative exercises that fit into a few minutes', format: 'TASK + COMPLETION CUE', description: 'A concrete action with a few clear steps or constraints.' },
+  'Mini-lesson': { detailLabel: 'What should the mini-lessons teach?', detail: 'One useful idea about how plants grow', format: 'IDEA + EXAMPLE', description: 'A short explanation with an example and an optional source.' },
 };
 const themeChoices = ['Pine & paper', 'Cranberry quilt', 'Midwinter sky'];
-const typeIcons: Record<ActivityKind, string> = { Art: 'ART', Build: 'BUILD', Prompt: '—', Recipe: 'B', Quiz: 'Q?', Challenge: 'TRY', 'Mini-lesson': 'IDEA' };
 
 function Generator() {
   const [, setLocation] = useLocation();
@@ -808,17 +859,14 @@ function Generator() {
     title: 'A little winter ritual', goal: 'Make winter days feel a little cozier', type: 'Recipe', typeDetail: typeConfig.Recipe.detail,
     artMode: 'coloring', progressiveDifficulty: false, theme: themeChoices[0],
   });
-  const [sample, setSample] = useState<SampleKey>('gentle');
   const config = typeConfig[draft.type];
-  const activeSample = config.samples[sample];
   const update = <K extends keyof CalendarDraft>(key: K, value: CalendarDraft[K]) => setDraft(previous => ({ ...previous, [key]: value }));
-  const changeType = (type: ActivityKind) => { update('type', type); update('typeDetail', typeConfig[type].detail); setSample('gentle'); };
-  const sampleKeys: SampleKey[] = ['gentle', 'curious', 'focused'];
-  const sampleDescription = sample === 'gentle' ? 'A softer first step.' : sample === 'curious' ? 'A playful prompt to explore.' : 'A more involved entry.';
+  const changeType = (type: ActivityKind) => { update('type', type); update('typeDetail', typeConfig[type].detail); };
+  const formComplete = Boolean(draft.title.trim() && draft.goal.trim() && draft.typeDetail.trim());
   const submit = async () => {
     setSubmitError('');
-    if (!draft.title.trim() || !draft.goal.trim()) {
-      setSubmitError('Add a calendar title and goal before saving.');
+    if (!formComplete) {
+      setSubmitError('Fill in the title, the goal and what each day should cover before generating a preview.');
       return;
     }
     try {
@@ -847,11 +895,11 @@ function Generator() {
   if (account.isError && getErrorStatus(account.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo="/create" /></div>;
   if (!account.data) return <div className="daybyday"><Header /><SignInRequired returnTo="/create" /></div>;
   return <Shell active="create" user={account.data}><main className="page">
-    <div className="generator-intro"><div><p className="eyebrow">A small ritual, made for you</p><h1 className="display">Make room for a little wonder.</h1><p className="body-copy">Describe your calendar and AI will write all 24 days. Review or regenerate any day, then publish it and share the link.</p></div><span className="demo-note"><ShieldCheck size={13} /> SAVED TO YOUR ACCOUNT</span></div>
+    <div className="generator-intro"><div><p className="eyebrow">A small ritual, made for you</p><h1 className="display">Make room for a little wonder.</h1><p className="body-copy">Describe your calendar, then generate a preview of Day 1 with its own picture. Keep it and AI writes the other 23 days, or try again for a different Day 1.</p></div><span className="demo-note"><ShieldCheck size={13} /> SAVED TO YOUR ACCOUNT</span></div>
     <label className="form-title" htmlFor="calendar-title">Calendar title</label>
     <input id="calendar-title" className="text-field" maxLength={120} value={draft.title} onChange={event => update('title', event.target.value)} data-testid="input-calendar-title" />
     <div className="divider" />
-    <div className="generator-layout">
+    <div className="generator-layout single">
       <section className="form-panel">
         <div className="section-kicker"><span>First, the good part</span><span>01 / 03</span></div>
         <label className="form-title" htmlFor="goal">What should this calendar be about?</label>
@@ -883,36 +931,12 @@ function Generator() {
           <span className={`swatch ${index === 1 ? 'quilt' : index === 2 ? 'sky' : ''}`}><span className="swatch-card">24</span></span><strong>{theme}</strong><small>Included</small>{draft.theme === theme && <span className="theme-check"><Check size={11} /></span>}
         </button>)}</div>
       </section>
-      <aside>
-        <section className="preview-card">
-          <div className="preview-top"><span>A peek behind door one</span><span className="preview-day">DAY 01 OF 24</span></div>
-          <div className={`preview-paper theme-${themeChoices.indexOf(draft.theme)}`}>
-            <div className="preview-paper-top"><span>YOUR DAY ONE</span><span>01 / 24</span></div>
-            <div className={`preview-illustration ${draft.type.toLowerCase().replace('-', '')}`} aria-hidden="true"><span className={`illustration-mark ${draft.type === 'Build' || draft.type === 'Challenge' || draft.type === 'Mini-lesson' ? 'word' : ''}`}>{draft.type === 'Art' && draft.artMode === 'coloring' ? 'COLOR' : typeIcons[draft.type]}</span></div>
-            {draft.type !== 'Build' && <div className="preview-copy">
-              <span className="mini-kicker">{draft.type === 'Art' ? 'OPTIONAL TITLE' : draft.type === 'Prompt' ? 'TODAY’S PROMPT' : draft.type === 'Quiz' ? 'TODAY’S QUESTION' : draft.type === 'Challenge' ? 'TODAY’S CHALLENGE' : draft.type === 'Mini-lesson' ? 'TODAY’S MINI-LESSON' : 'TODAY’S RECIPE'}</span>
-              <h2>{activeSample.title}</h2><p>{draft.type === 'Art' ? `${activeSample.body} ${draft.artMode === 'coloring' ? 'Coloring page' : 'Standalone image'}.` : activeSample.body}</p>
-              {draft.type === 'Recipe' && <div className="extra"><strong>INGREDIENTS &amp; STEPS</strong>{activeSample.extra}. Image is optional.</div>}
-              {['Quiz', 'Challenge', 'Mini-lesson'].includes(draft.type) && <div className="extra"><strong>{draft.type === 'Quiz' ? 'AFTER YOU ANSWER' : draft.type === 'Challenge' ? 'TO TRY TODAY' : 'EXAMPLE'}</strong>{activeSample.extra}</div>}
-              {draft.type === 'Art' && <div className="extra">Image-first entry · title optional</div>}
-            </div>}
-            {draft.type === 'Build' && <div className="preview-copy"><span className="mini-kicker">IMAGE-ONLY BUILD REFERENCE</span><h2>{activeSample.title}</h2><p>Reference image only. No 3D model or STL file.</p></div>}
-            <div className="preview-paper-foot"><span>ONE THING AT A TIME</span><span>01 — 24</span></div>
-          </div>
-          <p className="help" style={{ margin: '10px 0 0' }}>Preview of your first day · Sample only · {draft.theme}<br />Goal: {draft.goal || 'Your idea will appear here.'}</p>
-        </section>
-        <section className="sample-card">
-          <div className="sample-card-head"><div><span className="eyebrow">A few sample entries</span><h3>See how the day can change.</h3></div><WandSparkles size={18} /></div>
-          <div className="sample-tabs" role="tablist" aria-label="Sample entries">{sampleKeys.map(key => <button key={key} type="button" role="tab" aria-selected={sample === key} className={sample === key ? 'active' : ''} onClick={() => setSample(key)} data-testid={`button-sample-${key}`}>{config.samples[key].label}</button>)}</div>
-          <div className="sample-explain"><Leaf size={14} style={{ flex: 'none', color: '#6f8b6c' }} /><span><strong>{sampleDescription}</strong> These are examples. After you create the calendar, AI writes its 24 days from your goal, type, and difficulty setting.</span></div>
-        </section>
-      </aside>
     </div>
     <section className="rules"><div><p className="eyebrow">The promise of Day by Day</p><h2>Small enough to keep.</h2></div><div className="rule"><span className="rule-num">01</span><span><strong>Gentle by design.</strong><br />One small thing at a time.</span></div><div className="rule"><span className="rule-num">02</span><span><strong>Safe and thoughtful.</strong><br />No dangerous content.</span></div><div className="rule"><span className="rule-num">03</span><span><strong>One shared version.</strong><br />Published content is the same for everyone.</span></div></section>
     <div className="generator-bottom">
-      <p><LockKeyhole size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />Your draft is saved to your account.</p>
-      <button className="btn" type="button" onClick={submit} disabled={createCalendar.isPending || !account.data.canCreateCalendar} data-testid="button-create-calendar-submit">
-        {createCalendar.isPending ? 'Creating…' : 'Create & generate 24 days'} <ArrowRight size={15} />
+      <p><LockKeyhole size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />{formComplete ? 'Your draft is saved to your account.' : 'Fill in every field to generate a preview.'}</p>
+      <button className="btn" type="button" onClick={submit} disabled={createCalendar.isPending || !formComplete || !account.data.canCreateCalendar} data-testid="button-create-calendar-submit">
+        {createCalendar.isPending ? 'Starting your preview…' : 'Generate preview'} <ArrowRight size={15} />
       </button>
     </div>
     {!account.data.canCreateCalendar && <div className="form-error" role="status">

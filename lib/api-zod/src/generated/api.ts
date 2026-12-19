@@ -46,8 +46,8 @@ export const ListCalendarsResponseItem = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
-  "generationStatus": zod.enum(['generating', 'complete', 'failed']).describe('Server-side AI generation of the calendar\'s empty days'),
-  "generationError": zod.string().nullable().describe('Why the last generation run left days empty'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
+  "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
   "name": zod.string().min(listCalendarsResponseThemeNameMin).max(listCalendarsResponseThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
@@ -111,8 +111,8 @@ export const CreateCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
-  "generationStatus": zod.enum(['generating', 'complete', 'failed']).describe('Server-side AI generation of the calendar\'s empty days'),
-  "generationError": zod.string().nullable().describe('Why the last generation run left days empty'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
+  "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
   "name": zod.string().min(createCalendarResponseOneThemeNameMin).max(createCalendarResponseOneThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
@@ -160,8 +160,8 @@ export const GetCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
-  "generationStatus": zod.enum(['generating', 'complete', 'failed']).describe('Server-side AI generation of the calendar\'s empty days'),
-  "generationError": zod.string().nullable().describe('Why the last generation run left days empty'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
+  "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
   "name": zod.string().min(getCalendarResponseOneThemeNameMin).max(getCalendarResponseOneThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
@@ -254,8 +254,8 @@ export const UpdateCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
-  "generationStatus": zod.enum(['generating', 'complete', 'failed']).describe('Server-side AI generation of the calendar\'s empty days'),
-  "generationError": zod.string().nullable().describe('Why the last generation run left days empty'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
+  "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
   "name": zod.string().min(updateCalendarResponseOneThemeNameMin).max(updateCalendarResponseOneThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
@@ -293,7 +293,57 @@ export const DeleteCalendarResponse = zod.void()
 
 
 /**
- * Starts (or keeps running) server-side generation of all empty days. Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". New calendars start generating automatically.
+ * Clears Day 1 and generates a fresh preview. Only while the calendar is still at the preview stage (no day other than Day 1 has content). New calendars start their first preview automatically. Poll GET /calendars/{calendarId} until generationStatus is no longer "previewing".
+ * @summary Write a new Day 1 preview (text and image) in the background
+ */
+export const PreviewCalendarParams = zod.object({
+  "calendarId": zod.uuid()
+})
+
+export const previewCalendarResponseOneThemeNameMin = 1;
+export const previewCalendarResponseOneThemeNameMax = 80;
+
+export const previewCalendarResponseTwoDaysItemDayNumberMin = 1;
+export const previewCalendarResponseTwoDaysItemDayNumberMax = 24;
+
+
+
+export const PreviewCalendarResponse = zod.object({
+  "id": zod.uuid(),
+  "title": zod.string(),
+  "goal": zod.string(),
+  "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
+  "status": zod.enum(['draft', 'published']),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
+  "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
+  "theme": zod.object({
+  "name": zod.string().min(previewCalendarResponseOneThemeNameMin).max(previewCalendarResponseOneThemeNameMax),
+  "colors": zod.record(zod.string(), zod.string()).optional(),
+  "thumbnailKey": zod.string().optional()
+}),
+  "startDate": zod.string().nullable().describe('YYYY-MM-DD'),
+  "timeZone": zod.string(),
+  "shareToken": zod.string().nullable(),
+  "unlockedDays": zod.int(),
+  "createdAt": zod.coerce.date()
+}).and(zod.object({
+  "typeDetail": zod.string().nullable(),
+  "artMode": zod.union([zod.enum(['coloring', 'image']),zod.null()]),
+  "dailyMinutes": zod.int().nullable(),
+  "progressiveDifficulty": zod.boolean(),
+  "publishedAt": zod.coerce.date().nullable(),
+  "days": zod.array(zod.object({
+  "dayNumber": zod.int().min(previewCalendarResponseTwoDaysItemDayNumberMin).max(previewCalendarResponseTwoDaysItemDayNumberMax),
+  "title": zod.string().nullable(),
+  "body": zod.string().nullable(),
+  "imageKey": zod.string().nullable(),
+  "content": zod.record(zod.string(), zod.unknown())
+}))
+}))
+
+
+/**
+ * Accepts the Day 1 preview and generates all remaining empty days (also retries after a failed run). Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Refused while a preview is being written.
  * @summary Generate every empty day in the background with AI and safety moderation
  */
 export const GenerateCalendarParams = zod.object({
@@ -314,8 +364,8 @@ export const GenerateCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
-  "generationStatus": zod.enum(['generating', 'complete', 'failed']).describe('Server-side AI generation of the calendar\'s empty days'),
-  "generationError": zod.string().nullable().describe('Why the last generation run left days empty'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
+  "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
   "name": zod.string().min(generateCalendarResponseOneThemeNameMin).max(generateCalendarResponseOneThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
@@ -377,8 +427,8 @@ export const GenerateCalendarDayResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
-  "generationStatus": zod.enum(['generating', 'complete', 'failed']).describe('Server-side AI generation of the calendar\'s empty days'),
-  "generationError": zod.string().nullable().describe('Why the last generation run left days empty'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
+  "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
   "name": zod.string().min(generateCalendarDayResponseOneThemeNameMin).max(generateCalendarDayResponseOneThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
@@ -434,8 +484,8 @@ export const PublishCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
-  "generationStatus": zod.enum(['generating', 'complete', 'failed']).describe('Server-side AI generation of the calendar\'s empty days'),
-  "generationError": zod.string().nullable().describe('Why the last generation run left days empty'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
+  "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
   "name": zod.string().min(publishCalendarResponseOneThemeNameMin).max(publishCalendarResponseOneThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
@@ -460,6 +510,39 @@ export const PublishCalendarResponse = zod.object({
   "content": zod.record(zod.string(), zod.unknown())
 }))
 }))
+
+
+/**
+ * @summary The day's AI-generated image (owner)
+ */
+export const getCalendarDayImagePathDayNumberMin = 1;
+export const getCalendarDayImagePathDayNumberMax = 24;
+
+
+
+export const GetCalendarDayImageParams = zod.object({
+  "calendarId": zod.uuid(),
+  "dayNumber": zod.coerce.number().int().min(getCalendarDayImagePathDayNumberMin).max(getCalendarDayImagePathDayNumberMax)
+})
+
+export const GetCalendarDayImageResponse = zod.unknown()
+
+
+/**
+ * Locked days return 404, like their content.
+ * @summary An open day's image on a published calendar
+ */
+export const getSharedDayImagePathDayNumberMin = 1;
+export const getSharedDayImagePathDayNumberMax = 24;
+
+
+
+export const GetSharedDayImageParams = zod.object({
+  "shareToken": zod.coerce.string(),
+  "dayNumber": zod.coerce.number().int().min(getSharedDayImagePathDayNumberMin).max(getSharedDayImagePathDayNumberMax)
+})
+
+export const GetSharedDayImageResponse = zod.unknown()
 
 
 /**

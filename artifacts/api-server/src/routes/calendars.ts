@@ -8,6 +8,8 @@ import {
   CreateCalendarBody,
   CreateCalendarResponse,
   GenerateCalendarResponse,
+  GetCalendarDayImageParams,
+  PreviewCalendarResponse,
   GenerateCalendarDayBody,
   GenerateCalendarDayParams,
   GenerateCalendarDayResponse,
@@ -22,6 +24,7 @@ import {
 import {
   calendarDaysTable,
   calendarsTable,
+  dayImagesTable,
   db,
   generationEventsTable,
 } from "@workspace/db";
@@ -35,6 +38,7 @@ import {
   generateCalendarDayContent,
   GenerationError,
 } from "../lib/generator";
+import { loadCurrentDayImage } from "../lib/dayImages";
 import { parseOrReject, sendError } from "../lib/http";
 import { logger } from "../lib/logger";
 import { moderateText, ModerationUnavailableError } from "../lib/moderation.ts";
@@ -44,7 +48,12 @@ import {
   isValidTimeZone,
   newShareToken,
 } from "../lib/rules.ts";
-import { dayHasContent, toDetail, toSummary } from "../lib/serialize";
+import {
+  dayHasContent,
+  inPreviewStage,
+  toDetail,
+  toSummary,
+} from "../lib/serialize";
 
 const router: IRouter = Router();
 router.use("/calendars", requireAuth);
@@ -93,6 +102,32 @@ async function enforceModeration(
     sendError(res, 503, "moderation_unavailable", message);
     return false;
   }
+}
+
+const PUBLISHED_MESSAGE =
+  "Published calendars can't be changed. Create a new calendar instead.";
+
+function sendBusy(res: Response, status: "previewing" | "generating") {
+  sendError(
+    res,
+    409,
+    "generation_in_progress",
+    status === "previewing"
+      ? "Your Day 1 preview is still being written. Try again when it is ready."
+      : "Your calendar is still being written. Try again when it is finished.",
+  );
+}
+
+/** Remove a day's stored image (the day's image_key is cleared separately). */
+async function deleteDayImage(tx: Tx, calendarId: string, dayNumber: number) {
+  await tx
+    .delete(dayImagesTable)
+    .where(
+      and(
+        eq(dayImagesTable.calendarId, calendarId),
+        eq(dayImagesTable.dayNumber, dayNumber),
+      ),
+    );
 }
 
 router.get("/calendars", async (req, res) => {
@@ -164,7 +199,8 @@ router.post("/calendars", async (req, res) => {
         dailyMinutes: body.dailyMinutes ?? null,
         progressiveDifficulty: body.progressiveDifficulty ?? false,
         theme: body.theme,
-        generationStatus: "generating",
+        // Day 1 is written first as a preview; the rest waits for approval.
+        generationStatus: "previewing",
         generationHeartbeatAt: new Date(),
       })
       .returning();
@@ -197,7 +233,7 @@ router.post("/calendars", async (req, res) => {
     });
     return;
   }
-  // Write all 24 days in the background; the page polls for progress.
+  // Write the Day 1 preview in the background; the page polls for progress.
   if (result.detail) startCalendarGeneration(result.detail.id);
   res.status(201).json(CreateCalendarResponse.parse(result.detail));
 });
@@ -284,7 +320,77 @@ router.patch("/calendars/:calendarId", async (req, res) => {
   }
 });
 
-/** Generate every empty day in the background (retry after a failed run). */
+/** Replace Day 1 with a new preview (text and image), in the background. */
+router.post("/calendars/:calendarId/preview", async (req, res) => {
+  const params = parseOrReject(res, GetCalendarParams, req.params);
+  if (!params) return;
+  const ownerId = req.user!.id;
+
+  const outcome = await db.transaction(async (tx) => {
+    const [calendar] = await tx
+      .select()
+      .from(calendarsTable)
+      .where(ownedCalendar(params.calendarId, ownerId))
+      .for("update");
+    if (!calendar) return "not_found" as const;
+    if (calendar.status !== "draft") return "published" as const;
+    if (
+      calendar.generationStatus === "previewing" ||
+      calendar.generationStatus === "generating"
+    ) {
+      return { busy: calendar.generationStatus } as const;
+    }
+    const days = await tx
+      .select()
+      .from(calendarDaysTable)
+      .where(eq(calendarDaysTable.calendarId, calendar.id));
+    if (!inPreviewStage(days)) return "past_preview" as const;
+
+    await tx
+      .update(calendarDaysTable)
+      .set({ title: null, body: null, content: {}, imageKey: null })
+      .where(
+        and(
+          eq(calendarDaysTable.calendarId, calendar.id),
+          eq(calendarDaysTable.dayNumber, 1),
+        ),
+      );
+    await deleteDayImage(tx, calendar.id, 1);
+    await tx
+      .update(calendarsTable)
+      .set({
+        generationStatus: "previewing",
+        generationError: null,
+        generationHeartbeatAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(calendarsTable.id, calendar.id));
+    return loadDetail(tx, calendar.id, ownerId);
+  });
+
+  if (outcome === "not_found" || outcome === null) {
+    sendError(res, 404, "not_found", "Calendar not found.");
+  } else if (outcome === "published") {
+    sendError(res, 409, "calendar_published", PUBLISHED_MESSAGE);
+  } else if (outcome === "past_preview") {
+    sendError(
+      res,
+      409,
+      "preview_not_available",
+      "This calendar is past the preview. Regenerate single days instead.",
+    );
+  } else if ("busy" in outcome) {
+    sendBusy(res, outcome.busy);
+  } else {
+    startCalendarGeneration(outcome.id);
+    res.status(202).json(PreviewCalendarResponse.parse(outcome));
+  }
+});
+
+/**
+ * Accept the preview and write every remaining empty day in the background
+ * (also the retry after a failed run). Day 1 is kept as previewed.
+ */
 router.post("/calendars/:calendarId/generate", async (req, res) => {
   const params = parseOrReject(res, GetCalendarParams, req.params);
   if (!params) return;
@@ -298,6 +404,9 @@ router.post("/calendars/:calendarId/generate", async (req, res) => {
       .for("update");
     if (!calendar) return "not_found" as const;
     if (calendar.status !== "draft") return "published" as const;
+    if (calendar.generationStatus === "previewing") {
+      return { busy: "previewing" } as const;
+    }
     if (calendar.generationStatus !== "generating") {
       await tx
         .update(calendarsTable)
@@ -315,16 +424,32 @@ router.post("/calendars/:calendarId/generate", async (req, res) => {
   if (outcome === "not_found" || outcome === null) {
     sendError(res, 404, "not_found", "Calendar not found.");
   } else if (outcome === "published") {
-    sendError(
-      res,
-      409,
-      "calendar_published",
-      "Published calendars can't be changed. Create a new calendar instead.",
-    );
+    sendError(res, 409, "calendar_published", PUBLISHED_MESSAGE);
+  } else if ("busy" in outcome) {
+    sendBusy(res, outcome.busy);
   } else {
     startCalendarGeneration(outcome.id);
     res.status(202).json(GenerateCalendarResponse.parse(outcome));
   }
+});
+
+/** The day's generated image. Owner only (router-level requireAuth). */
+router.get("/calendars/:calendarId/days/:dayNumber/image", async (req, res) => {
+  const params = parseOrReject(res, GetCalendarDayImageParams, req.params);
+  if (!params) return;
+  const [calendar] = await db
+    .select({ id: calendarsTable.id })
+    .from(calendarsTable)
+    .where(ownedCalendar(params.calendarId, req.user!.id));
+  const image = calendar
+    ? await loadCurrentDayImage(calendar.id, params.dayNumber)
+    : null;
+  if (!image) {
+    sendError(res, 404, "not_found", "Image not found.");
+    return;
+  }
+  res.set("Cache-Control", "private, max-age=3600");
+  res.type(image.mimeType).send(Buffer.from(image.dataBase64, "base64"));
 });
 
 router.post(
@@ -345,12 +470,11 @@ router.post(
       return;
     }
     if (calendar.status !== "draft") {
-      sendError(
-        res,
-        409,
-        "calendar_published",
-        "Published calendars can't be changed. Create a new calendar instead.",
-      );
+      sendError(res, 409, "calendar_published", PUBLISHED_MESSAGE);
+      return;
+    }
+    if (calendar.generationStatus === "previewing") {
+      sendBusy(res, "previewing");
       return;
     }
 
@@ -406,6 +530,8 @@ router.post(
           title: generated.title,
           body: generated.body,
           content: generated.content,
+          // The old image showed the old text.
+          imageKey: null,
         })
         .where(
           and(
@@ -413,6 +539,7 @@ router.post(
             eq(calendarDaysTable.dayNumber, params.dayNumber),
           ),
         );
+      await deleteDayImage(tx, locked.id, params.dayNumber);
       await tx
         .update(calendarsTable)
         .set({ updatedAt: new Date() })

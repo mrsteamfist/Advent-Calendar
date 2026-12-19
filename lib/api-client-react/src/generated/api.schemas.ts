@@ -97,12 +97,14 @@ export interface CurrentUser {
 }
 
 /**
- * Server-side AI generation of the calendar's empty days
+ * Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".
  */
 export type GenerationStatus = typeof GenerationStatus[keyof typeof GenerationStatus];
 
 
 export const GenerationStatus = {
+  previewing: 'previewing',
+  preview_ready: 'preview_ready',
   generating: 'generating',
   complete: 'complete',
   failed: 'failed',
@@ -116,7 +118,7 @@ export interface CalendarSummary {
   status: CalendarStatus;
   generationStatus: GenerationStatus;
   /**
-     * Why the last generation run left days empty
+     * Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)
      * @nullable
      */
   generationError: string | null;
@@ -310,6 +312,11 @@ export type NotFoundResponse = ErrorResponse;
  * The calendar is published and cannot be changed
  */
 export type PublishedResponse = ErrorResponse;
+
+/**
+ * The calendar can't do this now: it is published, a preview or full generation is running, or it is past the preview stage
+ */
+export type ConflictResponse = ErrorResponse;
 
 /**
  * Request or generated content violates content safety rules (NSFW, inappropriate language, or dangerous content)

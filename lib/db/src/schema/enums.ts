@@ -7,8 +7,14 @@ export const calendarStatusEnum = pgEnum("calendar_status", [
   "published",
 ]);
 
-/** Server-side AI generation of a calendar's 24 days. */
+/**
+ * Server-side AI generation. A new calendar is `previewing` (Day 1 only),
+ * then `preview_ready` until the owner accepts it or asks for another, then
+ * `generating` (days 2-24), ending `complete` or `failed`.
+ */
 export const generationStatusEnum = pgEnum("generation_status", [
+  "previewing",
+  "preview_ready",
   "generating",
   "complete",
   "failed",

@@ -1,5 +1,10 @@
 /**
- * Server-side generation of every empty day in a draft calendar.
+ * Server-side AI generation for draft calendars, in two stages:
+ *
+ * 1. Preview (`previewing` -> `preview_ready`): Day 1's text and an
+ *    illustration. The owner accepts it or asks for another.
+ * 2. Full (`generating` -> `complete` | `failed`): every remaining empty day.
+ *    The accepted preview stays as Day 1.
  *
  * Runs in the background after the request that starts it. Progress lives in
  * the database, not in memory: each day is saved as it lands and the run
@@ -9,18 +14,23 @@
  * and by `resumeStalledGenerations` at boot. A day is only written while it
  * is still empty, so a resumed or duplicate run never overwrites content.
  */
-import { and, eq, isNull, lt, or } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import {
   calendarDaysTable,
   calendarsTable,
+  dayImagesTable,
   db,
   type Calendar,
 } from "@workspace/db";
 import {
+  buildDayImagePrompt,
   flattenGeneratedDayForModeration,
   generateCalendarDayContent,
+  generateDayImage,
   GenerationError,
   type GeneratedDayPayload,
+  type GeneratedImage,
 } from "./generator";
 import { logger } from "./logger";
 import { moderateText } from "./moderation.ts";
@@ -33,6 +43,13 @@ const CONCURRENCY = 3;
 const ATTEMPTS_PER_DAY = 3;
 /** A run that has not checked in for this long is treated as stopped. */
 export const HEARTBEAT_STALE_MS = 2 * 60 * 1000;
+
+/** Shown with a preview whose text worked but whose image did not. */
+export const PREVIEW_IMAGE_FAILED_NOTE =
+  "The preview image could not be made. Try again for a new preview, or continue without an image.";
+
+type RunningStatus = "previewing" | "generating";
+const RUNNING_STATUSES: RunningStatus[] = ["previewing", "generating"];
 
 let retryDelayMs = 1000;
 
@@ -49,20 +66,27 @@ export function waitForCalendarGeneration(calendarId: string): Promise<void> {
   return running.get(calendarId) ?? Promise.resolve();
 }
 
-/** Start a run on this instance unless one is already going here. */
+/** Start the run the calendar's status calls for, unless one is going here. */
 export function startCalendarGeneration(calendarId: string): void {
   if (running.has(calendarId)) return;
-  const run = runGeneration(calendarId)
-    .catch((err) => {
+  const run = runForCurrentStatus(calendarId)
+    .catch(async (err) => {
       logger.error({ err, calendarId }, "calendar generation crashed");
-      return markFinished(
-        calendarId,
-        "failed",
-        "Generation stopped unexpectedly. Select “Generate remaining days” to continue.",
-      );
+      for (const from of RUNNING_STATUSES) {
+        await markFinished(
+          calendarId,
+          from,
+          "failed",
+          "Generation stopped unexpectedly. Please try again.",
+        );
+      }
     })
     .finally(() => running.delete(calendarId));
   running.set(calendarId, run);
+}
+
+function isRunningStatus(status: Calendar["generationStatus"]): status is RunningStatus {
+  return (RUNNING_STATUSES as string[]).includes(status);
 }
 
 function isStale(calendar: Calendar, now: Date): boolean {
@@ -71,13 +95,13 @@ function isStale(calendar: Calendar, now: Date): boolean {
 }
 
 /**
- * Resume a `generating` calendar whose run has stopped (instance restarted or
+ * Resume a running calendar whose run has stopped (instance restarted or
  * scaled down). Cheap to call on every read.
  */
 export function ensureCalendarGeneration(calendar: Calendar): void {
   if (
     calendar.status === "draft" &&
-    calendar.generationStatus === "generating" &&
+    isRunningStatus(calendar.generationStatus) &&
     !running.has(calendar.id) &&
     isStale(calendar, new Date())
   ) {
@@ -94,7 +118,7 @@ export async function resumeStalledGenerations(): Promise<void> {
     .where(
       and(
         eq(calendarsTable.status, "draft"),
-        eq(calendarsTable.generationStatus, "generating"),
+        inArray(calendarsTable.generationStatus, RUNNING_STATUSES),
         isNull(calendarsTable.deletedAt),
         or(
           isNull(calendarsTable.generationHeartbeatAt),
@@ -108,8 +132,11 @@ export async function resumeStalledGenerations(): Promise<void> {
   }
 }
 
-/** The calendar, if it is still a live draft that should be generating. */
-async function loadActive(calendarId: string): Promise<Calendar | null> {
+/** The calendar, if it is still a live draft in the given running status. */
+async function loadActive(
+  calendarId: string,
+  status: RunningStatus,
+): Promise<Calendar | null> {
   const [calendar] = await db
     .select()
     .from(calendarsTable)
@@ -119,7 +146,7 @@ async function loadActive(calendarId: string): Promise<Calendar | null> {
   if (
     !calendar ||
     calendar.status !== "draft" ||
-    calendar.generationStatus !== "generating"
+    calendar.generationStatus !== status
   ) {
     return null;
   }
@@ -135,13 +162,14 @@ async function heartbeat(calendarId: string) {
 
 async function markFinished(
   calendarId: string,
-  status: "complete" | "failed",
+  from: RunningStatus,
+  to: "preview_ready" | "complete" | "failed",
   error: string | null,
 ) {
   await db
     .update(calendarsTable)
     .set({
-      generationStatus: status,
+      generationStatus: to,
       generationError: error,
       generationHeartbeatAt: null,
       updatedAt: new Date(),
@@ -149,9 +177,16 @@ async function markFinished(
     .where(
       and(
         eq(calendarsTable.id, calendarId),
-        eq(calendarsTable.generationStatus, "generating"),
+        eq(calendarsTable.generationStatus, from),
       ),
     );
+}
+
+async function loadDays(calendarId: string) {
+  return db
+    .select()
+    .from(calendarDaysTable)
+    .where(eq(calendarDaysTable.calendarId, calendarId));
 }
 
 /** Generate one day and pass its output through moderation, with retries. */
@@ -162,17 +197,15 @@ async function generateSafeDay(
   let lastError: unknown;
   for (let attempt = 1; attempt <= ATTEMPTS_PER_DAY; attempt++) {
     if (attempt > 1) {
-      await new Promise((resolve) => setTimeout(resolve, retryDelayMs * (attempt - 1)));
+      await new Promise((resolve) =>
+        setTimeout(resolve, retryDelayMs * (attempt - 1)),
+      );
     }
     try {
-      const existingDays = await db
-        .select()
-        .from(calendarDaysTable)
-        .where(eq(calendarDaysTable.calendarId, calendar.id));
       const generated = await generateCalendarDayContent({
         calendar,
         dayNumber,
-        existingDays,
+        existingDays: await loadDays(calendar.id),
       });
       const verdict = await moderateText(
         flattenGeneratedDayForModeration(generated),
@@ -193,30 +226,44 @@ async function generateSafeDay(
   throw lastError;
 }
 
-/** Save a generated day if the calendar is still a draft and the day still empty. */
+/**
+ * Lock the calendar row; returns it only if it is still a live draft in the
+ * expected running status, so deleted, published or restarted calendars are
+ * never written to.
+ */
+async function lockActive(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  calendarId: string,
+  status: RunningStatus,
+) {
+  const [locked] = await tx
+    .select()
+    .from(calendarsTable)
+    .where(
+      and(eq(calendarsTable.id, calendarId), isNull(calendarsTable.deletedAt)),
+    )
+    .for("update");
+  return locked &&
+    locked.status === "draft" &&
+    locked.generationStatus === status
+    ? locked
+    : null;
+}
+
+/** Save a generated day if the run is still current and the day still empty. */
 async function saveDay(
   calendarId: string,
+  status: RunningStatus,
   dayNumber: number,
   generated: GeneratedDayPayload,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    const [locked] = await tx
-      .select()
-      .from(calendarsTable)
-      .where(
-        and(eq(calendarsTable.id, calendarId), isNull(calendarsTable.deletedAt)),
-      )
-      .for("update");
-    if (!locked || locked.status !== "draft") return;
-    const [day] = await tx
-      .select()
-      .from(calendarDaysTable)
-      .where(
-        and(
-          eq(calendarDaysTable.calendarId, calendarId),
-          eq(calendarDaysTable.dayNumber, dayNumber),
-        ),
-      );
+    if (!(await lockActive(tx, calendarId, status))) return;
+    const dayWhere = and(
+      eq(calendarDaysTable.calendarId, calendarId),
+      eq(calendarDaysTable.dayNumber, dayNumber),
+    );
+    const [day] = await tx.select().from(calendarDaysTable).where(dayWhere);
     if (!day || dayHasContent(day)) return;
     await tx
       .update(calendarDaysTable)
@@ -225,12 +272,7 @@ async function saveDay(
         body: generated.body,
         content: generated.content,
       })
-      .where(
-        and(
-          eq(calendarDaysTable.calendarId, calendarId),
-          eq(calendarDaysTable.dayNumber, dayNumber),
-        ),
-      );
+      .where(dayWhere);
     await tx
       .update(calendarsTable)
       .set({ generationHeartbeatAt: new Date(), updatedAt: new Date() })
@@ -238,15 +280,103 @@ async function saveDay(
   });
 }
 
-async function runGeneration(calendarId: string): Promise<void> {
-  const calendar = await loadActive(calendarId);
+/** Store an image and point the day at it, if the run is still current. */
+async function saveDayImage(
+  calendarId: string,
+  status: RunningStatus,
+  dayNumber: number,
+  image: GeneratedImage,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    if (!(await lockActive(tx, calendarId, status))) return;
+    const imageKey = randomUUID();
+    await tx
+      .insert(dayImagesTable)
+      .values({ calendarId, dayNumber, imageKey, ...image })
+      .onConflictDoUpdate({
+        target: [dayImagesTable.calendarId, dayImagesTable.dayNumber],
+        set: { imageKey, ...image, createdAt: new Date() },
+      });
+    await tx
+      .update(calendarDaysTable)
+      .set({ imageKey })
+      .where(
+        and(
+          eq(calendarDaysTable.calendarId, calendarId),
+          eq(calendarDaysTable.dayNumber, dayNumber),
+        ),
+      );
+  });
+}
+
+async function runForCurrentStatus(calendarId: string): Promise<void> {
+  const [calendar] = await db
+    .select()
+    .from(calendarsTable)
+    .where(eq(calendarsTable.id, calendarId));
+  if (calendar?.generationStatus === "previewing") {
+    await runPreview(calendarId);
+  } else if (calendar?.generationStatus === "generating") {
+    await runGeneration(calendarId);
+  }
+}
+
+/** Stage 1: Day 1's text and illustration. */
+async function runPreview(calendarId: string): Promise<void> {
+  const calendar = await loadActive(calendarId, "previewing");
   if (!calendar) return;
   await heartbeat(calendarId);
 
-  const days = await db
-    .select()
-    .from(calendarDaysTable)
-    .where(eq(calendarDaysTable.calendarId, calendarId));
+  // A resumed run may find the text already saved; then only the image is left.
+  let day1 = (await loadDays(calendarId)).find((d) => d.dayNumber === 1);
+  if (!day1 || !dayHasContent(day1)) {
+    try {
+      const generated = await generateSafeDay(calendar, 1);
+      await saveDay(calendarId, "previewing", 1, generated);
+    } catch (error) {
+      logger.error({ err: error, calendarId }, "preview generation failed");
+      await markFinished(
+        calendarId,
+        "previewing",
+        "failed",
+        error instanceof GenerationError
+          ? `${error.message} Select “Try again” for a new preview.`
+          : "The preview could not be written. Select “Try again” for a new preview.",
+      );
+      return;
+    }
+    day1 = (await loadDays(calendarId)).find((d) => d.dayNumber === 1);
+  }
+  if (!day1?.title || !(await loadActive(calendarId, "previewing"))) return;
+
+  let note: string | null = null;
+  if (!day1.imageKey) {
+    try {
+      await heartbeat(calendarId);
+      const image = await generateDayImage(
+        buildDayImagePrompt(calendar, {
+          title: day1.title,
+          body: day1.body ?? "",
+          content: day1.content,
+        }),
+      );
+      await saveDayImage(calendarId, "previewing", 1, image);
+    } catch (error) {
+      // The text is still a usable preview; say the image is missing.
+      logger.warn({ err: error, calendarId }, "preview image failed");
+      note = PREVIEW_IMAGE_FAILED_NOTE;
+    }
+  }
+  await markFinished(calendarId, "previewing", "preview_ready", note);
+}
+
+/** Stage 2: every remaining empty day. */
+async function runGeneration(calendarId: string): Promise<void> {
+  const calendar = await loadActive(calendarId, "generating");
+  if (!calendar) return;
+  await heartbeat(calendarId);
+
+  const days = await loadDays(calendarId);
   const queue = Array.from({ length: DAYS_PER_CALENDAR }, (_, i) => i + 1).filter(
     (n) => {
       const day = days.find((d) => d.dayNumber === n);
@@ -260,14 +390,14 @@ async function runGeneration(calendarId: string): Promise<void> {
   const worker = async () => {
     while (queue.length && !cancelled) {
       // Stop if the calendar was deleted or published mid-run.
-      if (!(await loadActive(calendarId))) {
+      if (!(await loadActive(calendarId, "generating"))) {
         cancelled = true;
         return;
       }
       const dayNumber = queue.shift()!;
       try {
         const generated = await generateSafeDay(calendar, dayNumber);
-        await saveDay(calendarId, dayNumber, generated);
+        await saveDay(calendarId, "generating", dayNumber, generated);
       } catch (error) {
         failures.push({ dayNumber, error });
         await heartbeat(calendarId);
@@ -280,7 +410,7 @@ async function runGeneration(calendarId: string): Promise<void> {
   if (cancelled) return;
 
   if (!failures.length) {
-    await markFinished(calendarId, "complete", null);
+    await markFinished(calendarId, "generating", "complete", null);
     return;
   }
   const dayList = failures
@@ -298,6 +428,7 @@ async function runGeneration(calendarId: string): Promise<void> {
   );
   await markFinished(
     calendarId,
+    "generating",
     "failed",
     `${reason} Days not written: ${dayList}. Finished days were saved. Select “Generate remaining days” to try again.`,
   );

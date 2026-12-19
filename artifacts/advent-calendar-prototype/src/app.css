@@ -322,3 +322,14 @@ button.day-tile { cursor:pointer; }
 @media (max-width: 640px) {
   .share-row .btn, .publish-fields .btn, .shared-actions .btn { width:100%; }
 }
+
+/* Creator: the form alone until a real preview is generated. */
+.generator-layout.single { grid-template-columns:minmax(0,1fr);max-width:760px; }
+
+/* Day 1 preview stage on the calendar page. */
+.preview-stage { margin:18px 0;padding:19px;border:1px solid var(--line);border-radius:13px;background:var(--cream);box-shadow:0 12px 34px #24362a0b; }
+.preview-stage .preview-paper { max-width:560px; }
+.preview-stage-title { margin:6px 0;color:var(--deep);font:26px/1.1 Georgia,serif;letter-spacing:-.03em; }
+.preview-image,.day-entry-image { display:block;width:100%;height:auto;aspect-ratio:1/1;object-fit:cover;background:#e8eee3; }
+.day-entry-image { max-width:520px;margin:14px 0;border-radius:10px; }
+.preview-actions { display:flex;flex-wrap:wrap;gap:10px;margin-top:14px; }

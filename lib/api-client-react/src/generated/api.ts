@@ -28,6 +28,7 @@ import type {
   BadRequestResponse,
   CalendarDetail,
   CalendarSummary,
+  ConflictResponse,
   ContentBlockedResponse,
   CreateCalendarRequest,
   CurrentUser,
@@ -728,6 +729,82 @@ export const useDeleteCalendar = <TError = ErrorType<UnauthorizedResponse | NotF
       return useMutation(getDeleteCalendarMutationOptions(options), queryClient);
     }
 
+export const getPreviewCalendarUrl = (calendarId: string,) => {
+
+
+
+
+  return `/api/calendars/${calendarId}/preview`
+}
+
+/**
+ * Clears Day 1 and generates a fresh preview. Only while the calendar is still at the preview stage (no day other than Day 1 has content). New calendars start their first preview automatically. Poll GET /calendars/{calendarId} until generationStatus is no longer "previewing".
+ * @summary Write a new Day 1 preview (text and image) in the background
+ */
+export const previewCalendar = async (calendarId: string, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
+
+  return customFetch<CalendarDetail>(getPreviewCalendarUrl(calendarId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getPreviewCalendarMutationKey = () => ['previewCalendar'] as const;
+
+export const getPreviewCalendarMutationOptions = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewCalendar>>, TError,PreviewCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewCalendar>>, TError,PreviewCalendarMutationVariables, TContext> => {
+
+const mutationKey = getPreviewCalendarMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewCalendar>>, PreviewCalendarMutationVariables> = (props) => {
+          const {calendarId} = props ?? {};
+
+          return  previewCalendar(calendarId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewCalendarMutationResult = NonNullable<Awaited<ReturnType<typeof previewCalendar>>>
+
+    export type PreviewCalendarMutationError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>
+    export type PreviewCalendarMutationVariables = {calendarId: string}
+
+    /**
+ * Clears Day 1 and generates a fresh preview. Only while the calendar is still at the preview stage (no day other than Day 1 has content). New calendars start their first preview automatically. Poll GET /calendars/{calendarId} until generationStatus is no longer "previewing".
+ * @summary Write a new Day 1 preview (text and image) in the background
+ */
+export const usePreviewCalendar = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewCalendar>>, TError,PreviewCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewCalendar>>,
+        TError,
+        PreviewCalendarMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreviewCalendarMutationOptions(options), queryClient);
+    }
+
 export const getGenerateCalendarUrl = (calendarId: string,) => {
 
 
@@ -737,7 +814,7 @@ export const getGenerateCalendarUrl = (calendarId: string,) => {
 }
 
 /**
- * Starts (or keeps running) server-side generation of all empty days. Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". New calendars start generating automatically.
+ * Accepts the Day 1 preview and generates all remaining empty days (also retries after a failed run). Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Refused while a preview is being written.
  * @summary Generate every empty day in the background with AI and safety moderation
  */
 export const generateCalendar = async (calendarId: string, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
@@ -757,7 +834,7 @@ export const generateCalendar = async (calendarId: string, options?: Parameters<
 
 export const getGenerateCalendarMutationKey = () => ['generateCalendar'] as const;
 
-export const getGenerateCalendarMutationOptions = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | PublishedResponse>,
+export const getGenerateCalendarMutationOptions = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCalendar>>, TError,GenerateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof generateCalendar>>, TError,GenerateCalendarMutationVariables, TContext> => {
 
@@ -786,14 +863,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type GenerateCalendarMutationResult = NonNullable<Awaited<ReturnType<typeof generateCalendar>>>
 
-    export type GenerateCalendarMutationError = ErrorType<UnauthorizedResponse | NotFoundResponse | PublishedResponse>
+    export type GenerateCalendarMutationError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>
     export type GenerateCalendarMutationVariables = {calendarId: string}
 
     /**
- * Starts (or keeps running) server-side generation of all empty days. Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". New calendars start generating automatically.
+ * Accepts the Day 1 preview and generates all remaining empty days (also retries after a failed run). Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Refused while a preview is being written.
  * @summary Generate every empty day in the background with AI and safety moderation
  */
-export const useGenerateCalendar = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | PublishedResponse>,
+export const useGenerateCalendar = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCalendar>>, TError,GenerateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof generateCalendar>>,
@@ -835,7 +912,7 @@ export const generateCalendarDay = async (calendarId: string,
 
 export const getGenerateCalendarDayMutationKey = () => ['generateCalendarDay'] as const;
 
-export const getGenerateCalendarDayMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | PublishedResponse | ContentBlockedResponse | ServiceUnavailableResponse>,
+export const getGenerateCalendarDayMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | ConflictResponse | ContentBlockedResponse | ServiceUnavailableResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCalendarDay>>, TError,GenerateCalendarDayMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof generateCalendarDay>>, TError,GenerateCalendarDayMutationVariables, TContext> => {
 
@@ -864,11 +941,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type GenerateCalendarDayMutationResult = NonNullable<Awaited<ReturnType<typeof generateCalendarDay>>>
     export type GenerateCalendarDayMutationBody = BodyType<GenerateCalendarDayRequest> | undefined
-    export type GenerateCalendarDayMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | PublishedResponse | ContentBlockedResponse | ServiceUnavailableResponse>
+    export type GenerateCalendarDayMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | ConflictResponse | ContentBlockedResponse | ServiceUnavailableResponse>
     export type GenerateCalendarDayMutationVariables = {calendarId: string;dayNumber: number;data?: BodyType<GenerateCalendarDayRequest>}
 
     /** @summary Generate content for one draft day with AI and safety moderation */
-export const useGenerateCalendarDay = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | PublishedResponse | ContentBlockedResponse | ServiceUnavailableResponse>,
+export const useGenerateCalendarDay = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | ConflictResponse | ContentBlockedResponse | ServiceUnavailableResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCalendarDay>>, TError,GenerateCalendarDayMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof generateCalendarDay>>,
@@ -951,6 +1028,237 @@ export const usePublishCalendar = <TError = ErrorType<BadRequestResponse | Unaut
       > => {
       return useMutation(getPublishCalendarMutationOptions(options), queryClient);
     }
+
+export const getGetCalendarDayImageUrl = (calendarId: string,
+    dayNumber: number,) => {
+
+
+
+
+  return `/api/calendars/${calendarId}/days/${dayNumber}/image`
+}
+
+/**
+ * @summary The day's AI-generated image (owner)
+ */
+export const getCalendarDayImage = async (calendarId: string,
+    dayNumber: number, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getGetCalendarDayImageUrl(calendarId,dayNumber),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCalendarDayImageQueryKey = (calendarId: string,
+    dayNumber: number,) => {
+    return [
+    `/api/calendars/${calendarId}/days/${dayNumber}/image`
+    ] as const;
+    }
+
+
+export const getGetCalendarDayImageQueryOptions = <TData = Awaited<ReturnType<typeof getCalendarDayImage>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse>>(calendarId: string,
+    dayNumber: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalendarDayImage>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCalendarDayImageQueryKey(calendarId,dayNumber);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCalendarDayImage>>> = ({ signal }) => getCalendarDayImage(calendarId,dayNumber, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: calendarId !== null && calendarId !== undefined && dayNumber !== null && dayNumber !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCalendarDayImage>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetCalendarDayImageQueryResult = NonNullable<Awaited<ReturnType<typeof getCalendarDayImage>>>
+export type GetCalendarDayImageQueryError = ErrorType<UnauthorizedResponse | NotFoundResponse>
+
+
+/** @summary The day's AI-generated image (owner) */
+export function useGetCalendarDayImage<TData = Awaited<ReturnType<typeof getCalendarDayImage>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse>>(
+ calendarId: string,
+    dayNumber: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalendarDayImage>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCalendarDayImage>>,
+          TError,
+          Awaited<ReturnType<typeof getCalendarDayImage>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary The day's AI-generated image (owner) */
+export function useGetCalendarDayImage<TData = Awaited<ReturnType<typeof getCalendarDayImage>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse>>(
+ calendarId: string,
+    dayNumber: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalendarDayImage>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCalendarDayImage>>,
+          TError,
+          Awaited<ReturnType<typeof getCalendarDayImage>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary The day's AI-generated image (owner) */
+export function useGetCalendarDayImage<TData = Awaited<ReturnType<typeof getCalendarDayImage>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse>>(
+ calendarId: string,
+    dayNumber: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalendarDayImage>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary The day's AI-generated image (owner) */
+export function useGetCalendarDayImage<TData = Awaited<ReturnType<typeof getCalendarDayImage>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse>>(
+ calendarId: string,
+    dayNumber: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalendarDayImage>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetCalendarDayImageQueryOptions(calendarId,dayNumber,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetSharedDayImageUrl = (shareToken: string,
+    dayNumber: number,) => {
+
+
+
+
+  return `/api/shared/${shareToken}/days/${dayNumber}/image`
+}
+
+/**
+ * Locked days return 404, like their content.
+ * @summary An open day's image on a published calendar
+ */
+export const getSharedDayImage = async (shareToken: string,
+    dayNumber: number, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getGetSharedDayImageUrl(shareToken,dayNumber),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSharedDayImageQueryKey = (shareToken: string,
+    dayNumber: number,) => {
+    return [
+    `/api/shared/${shareToken}/days/${dayNumber}/image`
+    ] as const;
+    }
+
+
+export const getGetSharedDayImageQueryOptions = <TData = Awaited<ReturnType<typeof getSharedDayImage>>, TError = ErrorType<NotFoundResponse>>(shareToken: string,
+    dayNumber: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSharedDayImage>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSharedDayImageQueryKey(shareToken,dayNumber);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSharedDayImage>>> = ({ signal }) => getSharedDayImage(shareToken,dayNumber, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: shareToken !== null && shareToken !== undefined && dayNumber !== null && dayNumber !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSharedDayImage>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSharedDayImageQueryResult = NonNullable<Awaited<ReturnType<typeof getSharedDayImage>>>
+export type GetSharedDayImageQueryError = ErrorType<NotFoundResponse>
+
+
+/**
+ * Locked days return 404, like their content.
+ * @summary An open day's image on a published calendar
+ */
+export function useGetSharedDayImage<TData = Awaited<ReturnType<typeof getSharedDayImage>>, TError = ErrorType<NotFoundResponse>>(
+ shareToken: string,
+    dayNumber: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSharedDayImage>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSharedDayImage>>,
+          TError,
+          Awaited<ReturnType<typeof getSharedDayImage>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Locked days return 404, like their content.
+ * @summary An open day's image on a published calendar
+ */
+export function useGetSharedDayImage<TData = Awaited<ReturnType<typeof getSharedDayImage>>, TError = ErrorType<NotFoundResponse>>(
+ shareToken: string,
+    dayNumber: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSharedDayImage>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSharedDayImage>>,
+          TError,
+          Awaited<ReturnType<typeof getSharedDayImage>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Locked days return 404, like their content.
+ * @summary An open day's image on a published calendar
+ */
+export function useGetSharedDayImage<TData = Awaited<ReturnType<typeof getSharedDayImage>>, TError = ErrorType<NotFoundResponse>>(
+ shareToken: string,
+    dayNumber: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSharedDayImage>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Locked days return 404, like their content.
+ * @summary An open day's image on a published calendar
+ */
+export function useGetSharedDayImage<TData = Awaited<ReturnType<typeof getSharedDayImage>>, TError = ErrorType<NotFoundResponse>>(
+ shareToken: string,
+    dayNumber: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSharedDayImage>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSharedDayImageQueryOptions(shareToken,dayNumber,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetSharedCalendarUrl = (shareToken: string,) => {
 

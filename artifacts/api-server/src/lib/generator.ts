@@ -4,8 +4,18 @@ import type { Calendar, CalendarDay } from "@workspace/db";
 export const GENERATION_MODEL =
   process.env["AI_GENERATION_MODEL"] || "gpt-6.1-sol";
 
+/** Image model; override with AI_IMAGE_MODEL. */
+export const IMAGE_MODEL = process.env["AI_IMAGE_MODEL"] || "gpt-image-2";
+
 /** The slice of the OpenAI SDK client the generator uses. */
 export type ChatCompletionClient = {
+  images?: {
+    generate(params: {
+      model: string;
+      prompt: string;
+      size: "1024x1024";
+    }): Promise<{ data?: { b64_json?: string | null }[] | null }>;
+  };
   chat: {
     completions: {
       create(params: {
@@ -228,6 +238,54 @@ export async function generateCalendarDayContent(params: {
     if (error instanceof GenerationError) throw error;
     throw new GenerationError(
       "Day generation failed. Please try again in a moment.",
+      error,
+    );
+  }
+}
+
+export type GeneratedImage = { mimeType: string; dataBase64: string };
+
+/** Text prompt for a day's illustration. Pure, so it can be unit-tested. */
+export function buildDayImagePrompt(
+  calendar: Pick<Calendar, "title" | "goal" | "type" | "artMode" | "theme">,
+  day: GeneratedDayPayload,
+): string {
+  const artPrompt =
+    typeof day.content["artPrompt"] === "string" ? day.content["artPrompt"] : null;
+  const subject = artPrompt || `${day.title}. ${day.body}`;
+  const style =
+    calendar.type === "art" && calendar.artMode === "coloring"
+      ? "Black-and-white line art coloring page with clean, open outlines and no shading."
+      : "Warm, cozy, hand-drawn storybook illustration with soft paper texture.";
+  return [
+    `An illustration for Day 1 of a 24-day advent calendar called "${calendar.title}" (goal: ${calendar.goal}).`,
+    `Subject: ${subject}`,
+    `Style: ${style} Mood inspired by the "${calendar.theme.name}" theme.`,
+    "Strictly family-friendly. No text, letters, numbers, logos or watermarks.",
+  ].join("\n");
+}
+
+/** Generate a day's illustration. Throws GenerationError on failure. */
+export async function generateDayImage(prompt: string): Promise<GeneratedImage> {
+  try {
+    const client = await getClient();
+    if (!client.images) {
+      throw new GenerationError("Image generation isn't available.");
+    }
+    const response = await client.images.generate({
+      model: IMAGE_MODEL,
+      prompt,
+      size: "1024x1024",
+    });
+    const dataBase64 = response.data?.[0]?.b64_json ?? "";
+    if (!dataBase64) {
+      throw new GenerationError("The AI model returned no image.");
+    }
+    return { mimeType: "image/png", dataBase64 };
+  } catch (error) {
+    if (error instanceof GenerationError) throw error;
+    throw new GenerationError(
+      "Image generation failed. Please try again in a moment.",
       error,
     );
   }

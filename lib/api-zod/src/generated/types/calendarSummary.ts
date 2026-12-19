@@ -18,7 +18,7 @@ export interface CalendarSummary {
   status: CalendarStatus;
   generationStatus: GenerationStatus;
   /**
-     * Why the last generation run left days empty
+     * Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)
      * @nullable
      */
   generationError: string | null;

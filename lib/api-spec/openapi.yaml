@@ -152,6 +152,33 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /calendars/{calendarId}/preview:
+    parameters:
+      - $ref: "#/components/parameters/CalendarId"
+    post:
+      operationId: previewCalendar
+      tags: [calendars]
+      summary: Write a new Day 1 preview (text and image) in the background
+      description: >
+        Clears Day 1 and generates a fresh preview. Only while the calendar is
+        still at the preview stage (no day other than Day 1 has content). New
+        calendars start their first preview automatically. Poll
+        GET /calendars/{calendarId} until generationStatus is no longer
+        "previewing".
+      responses:
+        "202":
+          description: Preview running
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /calendars/{calendarId}/generate:
     parameters:
       - $ref: "#/components/parameters/CalendarId"
@@ -160,9 +187,10 @@ paths:
       tags: [calendars]
       summary: Generate every empty day in the background with AI and safety moderation
       description: >
-        Starts (or keeps running) server-side generation of all empty days.
-        Poll GET /calendars/{calendarId} until generationStatus is no longer
-        "generating". New calendars start generating automatically.
+        Accepts the Day 1 preview and generates all remaining empty days (also
+        retries after a failed run). Poll GET /calendars/{calendarId} until
+        generationStatus is no longer "generating". Refused while a preview
+        is being written.
       responses:
         "202":
           description: Generation running
@@ -175,7 +203,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/Published"
+          $ref: "#/components/responses/Conflict"
 
   /calendars/{calendarId}/days/{dayNumber}/generate:
     parameters:
@@ -211,7 +239,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/Published"
+          $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/ContentBlocked"
         "503":
@@ -246,6 +274,51 @@ paths:
         "409":
           $ref: "#/components/responses/Published"
 
+  /calendars/{calendarId}/days/{dayNumber}/image:
+    parameters:
+      - $ref: "#/components/parameters/CalendarId"
+      - $ref: "#/components/parameters/DayNumber"
+    get:
+      operationId: getCalendarDayImage
+      tags: [calendars]
+      summary: The day's AI-generated image (owner)
+      responses:
+        "200":
+          description: Image bytes
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /shared/{shareToken}/days/{dayNumber}/image:
+    parameters:
+      - name: shareToken
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: "#/components/parameters/DayNumber"
+    get:
+      operationId: getSharedDayImage
+      tags: [shared]
+      summary: An open day's image on a published calendar
+      description: Locked days return 404, like their content.
+      responses:
+        "200":
+          description: Image bytes
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /shared/{shareToken}:
     parameters:
       - name: shareToken
@@ -277,6 +350,14 @@ components:
       schema:
         type: string
         format: uuid
+    DayNumber:
+      name: dayNumber
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 24
 
   responses:
     BadRequest:
@@ -299,6 +380,14 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
     Published:
       description: The calendar is published and cannot be changed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: >
+        The calendar can't do this now: it is published, a preview or full
+        generation is running, or it is past the preview stage
       content:
         application/json:
           schema:
@@ -405,8 +494,11 @@ components:
 
     GenerationStatus:
       type: string
-      enum: [generating, complete, failed]
-      description: Server-side AI generation of the calendar's empty days
+      enum: [previewing, preview_ready, generating, complete, failed]
+      description: >
+        Server-side AI generation. New calendars are "previewing" (Day 1 only),
+        then "preview_ready" until accepted, then "generating" (remaining days),
+        ending "complete" or "failed".
 
     CalendarSummary:
       type: object
@@ -426,7 +518,9 @@ components:
           $ref: "#/components/schemas/GenerationStatus"
         generationError:
           type: [string, "null"]
-          description: Why the last generation run left days empty
+          description: >
+            Why the last run left days empty (status "failed"), or a note on a
+            ready preview (e.g. its image could not be made)
         theme:
           $ref: "#/components/schemas/CalendarTheme"
         startDate:

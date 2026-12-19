@@ -25,7 +25,7 @@ export const calendarDaysTable = pgTable(
     dayNumber: integer("day_number").notNull(),
     title: text("title"),
     body: text("body"),
-    /** Object storage key, never a raw image. */
+    /** Names the current image (bytes live in `day_images`), never raw data. */
     imageKey: text("image_key"),
     content: jsonb("content").$type<DayContent>().notNull().default({}),
   },

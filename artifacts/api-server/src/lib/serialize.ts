@@ -78,6 +78,14 @@ export function toShared(
   };
 }
 
+/**
+ * Still at the preview stage: no day but Day 1 has content, so Day 1 can be
+ * replaced with a new preview without losing anything else.
+ */
+export function inPreviewStage(days: CalendarDay[]): boolean {
+  return days.every((d) => d.dayNumber === 1 || !dayHasContent(d));
+}
+
 export function dayHasContent(d: CalendarDay): boolean {
   return Boolean(
     d.title?.trim() ||

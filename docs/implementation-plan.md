@@ -37,20 +37,34 @@ Status labels used below:
   and output moderation through Replit's OpenRouter AI Integration. The
   calendar page offers publishing (start date and time zone) and a copyable
   public share link once every day has content.
-- **Server-side generation of all days (2026-12-18).** Creating a calendar
-  starts a background run on the API server (`lib/calendarGeneration.ts`)
-  that writes all 24 days, 3 at a time, retrying each day up to 3 times and
-  moderating every output. `calendars.generation_status` is
-  `generating`/`complete`/`failed` with `generation_error`; the page polls
-  `GET /calendars/:id` while generating, and `POST /calendars/:id/generate`
-  retries the empty days after a failed run. Because Replit autoscale can
-  pause or stop an instance between requests, progress lives in the
-  database: each run refreshes `generation_heartbeat_at`, and a run whose
-  heartbeat is older than 2 minutes is resumed when the owner loads the
-  calendar or list, and at server boot. Days are only written while still
-  empty, so resumed or duplicate runs never overwrite content. If the owner
-  leaves and no request reaches the API, a stalled run waits until the next
-  visit; a Reserved VM deployment would keep it running regardless.
+- **Day 1 preview, then server-side generation (2026-12-18).** The creator
+  page shows only the form; its button is "Generate preview". Creating a
+  calendar starts a background run on the API server
+  (`lib/calendarGeneration.ts`) that writes Day 1 and an AI illustration
+  (`gpt-image-2`, override with `AI_IMAGE_MODEL`). The owner then picks
+  "Generate the rest of the calendar" (`POST /calendars/:id/generate`: the
+  preview is kept as Day 1 and days 2-24 are written, 3 at a time, up to 3
+  tries per day, every output moderated) or "Try again"
+  (`POST /calendars/:id/preview`: Day 1 is cleared and rewritten; only while
+  no other day has content). `calendars.generation_status` runs
+  `previewing` -> `preview_ready` -> `generating` -> `complete`/`failed`, with
+  `generation_error` (also a note when a preview's image failed but its text
+  worked). The page polls `GET /calendars/:id` while a run is going.
+  Because Replit autoscale can pause or stop an instance between requests,
+  progress lives in the database: each run refreshes
+  `generation_heartbeat_at`, and a run whose heartbeat is older than 2
+  minutes is resumed when the owner loads the calendar or list, and at
+  server boot. Days are only written while still empty, so resumed or
+  duplicate runs never overwrite content; deleting a calendar stops its run.
+- **Images (interim storage).** Until object storage exists, generated image
+  bytes live in the `day_images` table; `calendar_days.image_key` names the
+  current image and the API serves it at
+  `GET /calendars/:id/days/:n/image` (owner) and
+  `GET /shared/:token/days/:n/image` (open days only). Regenerating a day's
+  text drops its image. Only the Day 1 preview gets an image today.
+- **Schema on dev start.** The API server's `dev` script runs
+  `pnpm --filter @workspace/db run push` before starting, so pulling a branch
+  with new columns works without the post-merge script.
 - **Plan limits: OFF for testing (2026-12-18). Turn back on before launch.**
   The intended rule is one calendar per user at a time with no creation
   interval (`ONE_CALENDAR_PLAN_LIMITS` in `rules.ts`). While the owner tests,
@@ -321,7 +335,8 @@ generated files by hand.
 | `POST /api/calendars` | session | Create draft (checks plan limits and 25-day rule) |
 | `GET /api/calendars/:id` | owner | Full draft or published calendar |
 | `PATCH /api/calendars/:id` | owner | Edit draft fields and days (draft only) |
-| `POST /api/calendars/:id/generate` | owner | Start or resume background generation of all empty days (draft only, 202) |
+| `POST /api/calendars/:id/preview` | owner | Write a new Day 1 preview (text + image) in the background (draft, preview stage only, 202) |
+| `POST /api/calendars/:id/generate` | owner | Accept the preview and write all empty days in the background (draft only, 202) |
 | `POST /api/calendars/:id/theme-options` | owner | Generate theme thumbnails (draft only) |
 | `POST /api/calendars/:id/publish` | owner | Set start date and time zone, freeze, issue `share_token` |
 | `DELETE /api/calendars/:id` | owner | Delete and revoke link |

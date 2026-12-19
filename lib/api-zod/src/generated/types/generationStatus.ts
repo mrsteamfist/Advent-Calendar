@@ -7,12 +7,14 @@
  */
 
 /**
- * Server-side AI generation of the calendar's empty days
+ * Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".
  */
 export type GenerationStatus = typeof GenerationStatus[keyof typeof GenerationStatus];
 
 
 export const GenerationStatus = {
+  previewing: 'previewing',
+  preview_ready: 'preview_ready',
   generating: 'generating',
   complete: 'complete',
   failed: 'failed',

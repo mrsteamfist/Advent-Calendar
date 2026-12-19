@@ -24,6 +24,8 @@ export type ErrorCode =
   | "content_blocked"
   | "moderation_unavailable"
   | "generation_failed"
+  | "generation_in_progress"
+  | "preview_not_available"
   | "auth_unavailable"
   | "internal_error";
 
