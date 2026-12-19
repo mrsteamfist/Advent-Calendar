@@ -184,9 +184,8 @@ export async function generateCalendarDayContent(params: {
   calendar: Calendar;
   dayNumber: number;
   existingDays: CalendarDay[];
-  instructions?: string;
 }): Promise<GeneratedDayPayload> {
-  const { calendar, dayNumber, existingDays, instructions } = params;
+  const { calendar, dayNumber, existingDays } = params;
   const otherTitles = existingDays
     .filter((d) => d.dayNumber !== dayNumber && d.title?.trim())
     .map((d) => `Day ${d.dayNumber}: ${d.title!.trim()}`);
@@ -211,7 +210,6 @@ export async function generateCalendarDayContent(params: {
     otherTitles.length > 0
       ? `Already written days (make Day ${dayNumber} distinct): ${otherTitles.join("; ")}`
       : null,
-    instructions?.trim() ? `Extra guidance for this day: ${instructions.trim()}` : null,
   ]
     .filter(Boolean)
     .join("\n");

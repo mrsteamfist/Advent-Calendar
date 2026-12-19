@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { Calendar, CalendarDay } from "@workspace/db";
-import { inPreviewStage, toShared } from "./serialize.ts";
+import { canReplaceDay1, toShared } from "./serialize.ts";
 
 const calendar = {
   id: "c1",
@@ -79,7 +79,7 @@ describe("toShared", () => {
   });
 });
 
-describe("inPreviewStage", () => {
+describe("canReplaceDay1 (Try a different Day 1, before acceptance only)", () => {
   const empty: CalendarDay[] = days.map((d) => ({
     ...d,
     title: null,
@@ -87,23 +87,28 @@ describe("inPreviewStage", () => {
     imageKey: null,
     content: {},
   }));
+  const onlyDay1 = empty.map((d) => (d.dayNumber === 1 ? days[0] : d));
 
-  it("is true for an empty calendar and for one with only Day 1", () => {
-    assert.equal(inPreviewStage(empty), true);
-    assert.equal(
-      inPreviewStage(empty.map((d) => (d.dayNumber === 1 ? days[0] : d))),
-      true,
-    );
+  it("allows a ready preview to be replaced", () => {
+    assert.equal(canReplaceDay1("preview_ready", onlyDay1), true);
   });
 
-  it("is false once any other day has content", () => {
-    assert.equal(inPreviewStage(days), false);
-    assert.equal(
-      inPreviewStage(
-        empty.map((d) => (d.dayNumber === 24 ? { ...d, content: { a: "b" } } : d)),
-      ),
-      false,
-    );
+  it("allows a new preview after one that failed to write Day 1", () => {
+    assert.equal(canReplaceDay1("failed", empty), true);
+  });
+
+  it("never replaces an accepted Day 1", () => {
+    // A run after acceptance failed every other day: Day 1 stays.
+    assert.equal(canReplaceDay1("failed", onlyDay1), false);
+    assert.equal(canReplaceDay1("generating", onlyDay1), false);
+    assert.equal(canReplaceDay1("complete", onlyDay1), false);
+    assert.equal(canReplaceDay1("previewing", empty), false);
+  });
+
+  it("never replaces Day 1 once any other day has content", () => {
+    const withDay5 = onlyDay1.map((d) => (d.dayNumber === 5 ? days[4] : d));
+    assert.equal(canReplaceDay1("preview_ready", withDay5), false);
+    assert.equal(canReplaceDay1("preview_ready", days), false);
   });
 });
 

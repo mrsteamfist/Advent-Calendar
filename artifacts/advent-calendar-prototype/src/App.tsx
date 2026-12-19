@@ -17,7 +17,6 @@ import {
   useCreateCalendar,
   useDeleteCalendar,
   useGenerateCalendar,
-  useGenerateCalendarDay,
   usePreviewCalendar,
   useGetCalendar,
   useGetMe,
@@ -115,10 +114,17 @@ function hasDayContent(day: ApiCalendarDetail['days'][number]): boolean {
 }
 
 /** Still at the preview stage: nothing but Day 1 has been written. */
+/**
+ * The Day 1 preview is showing: being written, ready to keep or replace, or
+ * failed before Day 1 was saved. Mirrors the server's canReplaceDay1, so
+ * once Day 1 is kept the calendar never goes back to the preview.
+ */
 function inPreviewStage(calendar: ApiCalendarDetail): boolean {
-  return calendar.status === 'draft'
-    && calendar.generationStatus !== 'generating'
-    && calendar.days.every((day) => day.dayNumber === 1 || !hasDayContent(day));
+  if (calendar.status !== 'draft') return false;
+  if (!calendar.days.every((day) => day.dayNumber === 1 || !hasDayContent(day))) return false;
+  if (calendar.generationStatus === 'previewing' || calendar.generationStatus === 'preview_ready') return true;
+  const day1 = calendar.days.find((day) => day.dayNumber === 1);
+  return calendar.generationStatus === 'failed' && !(day1 && hasDayContent(day1));
 }
 
 /** Image URLs carry the image key so a new image is never served from cache. */
@@ -684,15 +690,6 @@ function CalendarDayEntry() {
       },
     },
   });
-  const queryClient = useQueryClient();
-  const generateDay = useGenerateCalendarDay();
-  const [instructions, setInstructions] = useState('');
-  const [generateError, setGenerateError] = useState('');
-
-  useEffect(() => {
-    setInstructions('');
-    setGenerateError('');
-  }, [dayNumber, params.calendarId]);
 
   if (account.isLoading) return <div className="daybyday"><Header /><LoadingPage /></div>;
   if (account.isError && getErrorStatus(account.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo={`/calendar/${params.calendarId}/day/${params.dayNumber}`} /></div>;
@@ -709,27 +706,6 @@ function CalendarDayEntry() {
 
   const dayPopulated = hasDayContent(day);
   const view = dayView(toDayInput(calendar, day));
-  const handleGenerate = () => {
-    setGenerateError('');
-    generateDay.mutate(
-      {
-        calendarId: calendar.id,
-        dayNumber,
-        data: instructions.trim() ? { instructions: instructions.trim() } : {},
-      },
-      {
-        onSuccess: async (updated) => {
-          queryClient.setQueryData(getGetCalendarQueryKey(calendar.id), updated);
-          await queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() });
-          setInstructions('');
-        },
-        onError: (error) => {
-          setGenerateError(getErrorMessage(error, `Day ${dayNumber} could not be generated. Try again.`));
-        },
-      },
-    );
-  };
-
   return <div className="daybyday"><Header user={account.data} /><main className="day-screen">
     <article className="day-entry"><div className="day-entry-inner">
       <div className="day-entry-top"><span>{calendar.title}</span><span>DAY {String(dayNumber).padStart(2, '0')} / {String(calendar.dayCount).padStart(2, '0')}</span></div>
@@ -739,42 +715,7 @@ function CalendarDayEntry() {
       {dayPopulated
         ? <DayBody view={view} body={day.body} imageUrl={day.imageKey ? ownerDayImageUrl(calendar.id, dayNumber, day.imageKey) : null} />
         : <p className="body-copy">This day hasn’t been written yet.</p>}
-      {calendar.status === 'draft' && (
-        <section className="day-generator-box" aria-label={`Write Day ${dayNumber}`}>
-          <label className="detail-label" htmlFor="day-instructions" style={{ marginTop: 0 }}>
-            Extra guidance for Day {dayNumber} (optional)
-            <input
-              id="day-instructions"
-              className="text-field"
-              maxLength={500}
-              placeholder="Example: Focus on a 5-minute beginner exercise"
-              value={instructions}
-              onChange={(event) => setInstructions(event.target.value)}
-              disabled={generateDay.isPending}
-              data-testid="input-day-instructions"
-            />
-          </label>
-          <div className="day-generator-actions">
-            <button
-              type="button"
-              className="btn"
-              onClick={handleGenerate}
-              disabled={generateDay.isPending}
-              data-testid="button-generate-day"
-            >
-              <WandSparkles size={15} />
-              {generateDay.isPending
-                ? needsEveryPicture(calendar.type) ? `Writing Day ${dayNumber} and its picture…` : `Writing Day ${dayNumber}…`
-                : dayPopulated ? `Rewrite Day ${dayNumber}` : `Write Day ${dayNumber}`}
-            </button>
-            <span className="small-muted" style={{ textAlign: 'left', margin: 0 }}>
-              <ShieldCheck size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} aria-hidden="true" />
-              Keep it family-friendly. If we can’t use your guidance, we’ll say why.
-            </span>
-          </div>
-          {generateError && <div className="form-error" role="alert" data-testid="alert-day-generate-error">{generateError}</div>}
-        </section>
-      )}
+      {calendar.status === 'draft' && !dayPopulated && <p className="small-muted" style={{ textAlign: 'left' }}>Missing days are written when you select “Finish the calendar” on the calendar page.</p>}
       <div className="entry-actions">
         <Link href={`/calendar/${calendar.id}`} className="btn soft" data-testid="link-return-calendar"><ArrowLeft size={15} /> Return to calendar</Link>
         {dayNumber < calendar.dayCount && <Link href={`/calendar/${calendar.id}/day/${dayNumber + 1}`} className="btn" data-testid="link-next-day">Next day <ArrowRight size={15} /></Link>}

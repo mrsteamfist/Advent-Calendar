@@ -45,8 +45,8 @@ Status labels used below:
   "Generate the rest of the calendar" (`POST /calendars/:id/generate`: the
   preview is kept as Day 1 and days 2-24 are written, 3 at a time, up to 3
   tries per day, every output moderated) or "Try again"
-  (`POST /calendars/:id/preview`: Day 1 is cleared and rewritten; only while
-  no other day has content). `calendars.generation_status` runs
+  (`POST /calendars/:id/preview`: Day 1 is cleared and rewritten; only before
+  Day 1 is kept, see `canReplaceDay1` in `lib/serialize.ts`). `calendars.generation_status` runs
   `previewing` -> `preview_ready` -> `generating` -> `complete`/`failed`, with
   `generation_error` (also a note when a preview's image failed but its text
   worked). The page polls `GET /calendars/:id` while a run is going.
@@ -60,8 +60,7 @@ Status labels used below:
   bytes live in the `day_images` table; `calendar_days.image_key` names the
   current image and the API serves it at
   `GET /calendars/:id/days/:n/image` (owner) and
-  `GET /shared/:token/days/:n/image` (open days only). Regenerating a day's
-  text drops its image. Only the Day 1 preview gets an image today.
+  `GET /shared/:token/days/:n/image` (open days only).
 - **Schema on dev start.** The API server's `dev` script runs
   `pnpm --filter @workspace/db run push` before starting, so pulling a branch
   with new columns works without the post-merge script.
@@ -91,15 +90,11 @@ Status labels used below:
     for `art`/`build` only, makes a picture for each written day without one
     (`IMAGE_CONCURRENCY = 2`, 3 tries per picture). The work list is re-read
     from the database on every pass, so a resumed run (stale heartbeat, at
-    boot or on load) does only what is missing and picks up a day rewritten
-    mid-run. Failed days are skipped for the rest of the run, then reported:
+    boot or on load) does only what is missing. Failed days are skipped for the rest of the run, then reported:
     `Days not written: …` / `Pictures not made: …`.
   - A picture is attached only if the day still has none and its text is
     unchanged since the picture was started, so a stale picture never lands
     and duplicate runs can't replace one; `day_images` is one row per day.
-  - `POST /calendars/:id/days/:n/generate` on Art/Build makes the new
-    picture in the same request (so a preview-stage rewrite doesn't start the
-    whole calendar). If it fails, the text is saved with no picture.
   - `POST /calendars/:id/publish` returns `400 missing_images` (with the day
     list) for an Art/Build draft missing any picture.
   - Image prompts name the day (`Day N of a M-day …`) and use the day's art
@@ -115,6 +110,15 @@ Status labels used below:
   fake AI and moderation; it sets `DATABASE_POOL_MAX=1` because PGlite has a
   single session). Website: `pnpm --filter @workspace/advent-calendar-prototype test`
   (Node's built-in runner and type stripping, no extra dependencies).
+- **Per-day rewrites removed (2026-12-19).** The single-day generate route
+  (`POST /calendars/:id/days/:n/generate`) and its "extra guidance" field are
+  gone; unknown API routes return a JSON 404. `PATCH /calendars/:id` `days`
+  can only fill empty days (a written day is `409 day_already_written`, and
+  the whole request is refused). "Try a different Day 1" works only before
+  Day 1 is kept: while the preview is ready, or after a preview that failed
+  to write Day 1 (`canReplaceDay1`). After acceptance, a failed run is
+  recovered with "Finish the calendar", which only fills missing text and
+  pictures.
 - **Future (not implemented):** caching similar generated content. See the
   product design's "Future design note"; it waits on Christopher's approval.
 - **Later phases:** AI images and object storage, theme thumbnails, saved

@@ -250,8 +250,6 @@ button.day-tile { cursor:pointer; }
 .structured-block strong { display:block;margin-bottom:4px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#8a6a3f; }
 .structured-block p { margin:0;font-size:14px;line-height:1.55;color:#3c4338; }
 .structured-block ul, .structured-block ol { margin:6px 0 0;padding-left:20px;font-size:14px;line-height:1.6;color:#3c4338; }
-.day-generator-box { margin-top:24px;padding:18px 20px;border:1px dashed #d8cbb6;border-radius:12px;background:#fcfaf5;text-align:left; }
-.day-generator-actions { display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:12px; }
 .draft-empty { margin-top:18px;background:var(--cream);line-height:1.7; }
 .form-error { margin-top:12px;padding:12px 14px;border:1px solid #e4c9c3;border-radius:8px;background:#fff3ef;color:#8b3e3e;font-size:11px;line-height:1.55; }
 .btn:disabled { cursor:not-allowed;opacity:.58;transform:none; }

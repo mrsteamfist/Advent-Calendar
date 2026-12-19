@@ -34,6 +34,9 @@ export interface UpdateCalendarRequest {
   dailyMinutes?: number | null;
   progressiveDifficulty?: boolean;
   theme?: CalendarTheme;
-  /** @maxItems 24 */
+  /**
+     * Fill days that are still empty (manual recovery of missing text). Saved days are never replaced: a day that already has content is refused with 409 day_already_written.
+     * @maxItems 24
+     */
   days?: DayInput[];
 }

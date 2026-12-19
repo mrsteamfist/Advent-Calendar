@@ -33,12 +33,10 @@ import type {
   CreateCalendarRequest,
   CurrentUser,
   ErrorResponse,
-  GenerateCalendarDayRequest,
   HealthStatus,
   NotFoundResponse,
   PublishCalendarRequest,
   PublishedResponse,
-  ServiceUnavailableResponse,
   SharedCalendar,
   UnauthorizedResponse,
   UpdateCalendarRequest
@@ -879,81 +877,6 @@ export const useGenerateCalendar = <TError = ErrorType<UnauthorizedResponse | No
         TContext
       > => {
       return useMutation(getGenerateCalendarMutationOptions(options), queryClient);
-    }
-
-export const getGenerateCalendarDayUrl = (calendarId: string,
-    dayNumber: number,) => {
-
-
-
-
-  return `/api/calendars/${calendarId}/days/${dayNumber}/generate`
-}
-
-/**
- * @summary Generate content for one draft day with AI and safety moderation
- */
-export const generateCalendarDay = async (calendarId: string,
-    dayNumber: number,
-    generateCalendarDayRequest?: GenerateCalendarDayRequest, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
-
-  return customFetch<CalendarDetail>(getGenerateCalendarDayUrl(calendarId,dayNumber),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(generateCalendarDayRequest)
-  }
-);}
-
-
-
-
-
-export const getGenerateCalendarDayMutationKey = () => ['generateCalendarDay'] as const;
-
-export const getGenerateCalendarDayMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | ConflictResponse | ContentBlockedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCalendarDay>>, TError,GenerateCalendarDayMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof generateCalendarDay>>, TError,GenerateCalendarDayMutationVariables, TContext> => {
-
-const mutationKey = getGenerateCalendarDayMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof generateCalendarDay>>, GenerateCalendarDayMutationVariables> = (props) => {
-          const {calendarId,dayNumber,data} = props ?? {};
-
-          return  generateCalendarDay(calendarId,dayNumber,data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type GenerateCalendarDayMutationResult = NonNullable<Awaited<ReturnType<typeof generateCalendarDay>>>
-    export type GenerateCalendarDayMutationBody = BodyType<GenerateCalendarDayRequest> | undefined
-    export type GenerateCalendarDayMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | ConflictResponse | ContentBlockedResponse | ServiceUnavailableResponse>
-    export type GenerateCalendarDayMutationVariables = {calendarId: string;dayNumber: number;data?: BodyType<GenerateCalendarDayRequest>}
-
-    /** @summary Generate content for one draft day with AI and safety moderation */
-export const useGenerateCalendarDay = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | ConflictResponse | ContentBlockedResponse | ServiceUnavailableResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCalendarDay>>, TError,GenerateCalendarDayMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof generateCalendarDay>>,
-        TError,
-        GenerateCalendarDayMutationVariables,
-        TContext
-      > => {
-      return useMutation(getGenerateCalendarDayMutationOptions(options), queryClient);
     }
 
 export const getPublishCalendarUrl = (calendarId: string,) => {

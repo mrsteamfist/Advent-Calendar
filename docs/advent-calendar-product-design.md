@@ -178,8 +178,6 @@ picture only; no other pictures are made for them.
 - A picture that fails is reported by day ("Pictures not made: 5, 12").
   "Finish the calendar" / "Make the missing pictures" makes only what is
   missing, never rewriting saved days.
-- Rewriting one Art/Build day makes a new picture from the new text. If that
-  picture fails, the text is kept and the picture can be made later.
 - An Art or Build draft can't be published until every day has its picture,
   including older drafts made before this; nothing is backfilled
   automatically, the owner starts it. Already-published calendars are
@@ -225,7 +223,11 @@ separate calendar types.
 ## Implementation notes
 
 - Treat a published calendar as one canonical, immutable content snapshot.
-  Keep any creator editing and regeneration in the draft stage.
+- **No per-day rewrites (owner decision, 2026-12-19).** Once a day is saved
+  it is never replaced, even in a draft. The only choices are the Day 1
+  preview, "Try a different Day 1" (only before Day 1 is kept), and
+  recovering missing text or pictures ("Finish the calendar"), which only
+  fills what is empty. There is no "extra guidance" field.
 - Treat share-link access and account-owned calendar management as different
   permissions: the link grants viewing, not editing.
 - Do not use account-duplication prevention as a way to enforce the free
@@ -268,5 +270,5 @@ content.
 - **Invalidation.** Entries expire on key-version or prompt-version change,
   on moderation-policy change, and when the source calendar's owner deletes
   it (no reuse of deleted content). Keep a TTL as a backstop.
-- **Never cache** creator-written guidance ("extra guidance for this day"),
-  hand edits, or anything from a published calendar's share view.
+- **Never cache** hand-filled day text or anything from a published
+  calendar's share view.

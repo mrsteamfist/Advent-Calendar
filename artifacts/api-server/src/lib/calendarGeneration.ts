@@ -294,9 +294,9 @@ async function saveDay(
 
 /**
  * Attach an image to a day if the run is still current, the day still has no
- * image, and its text is unchanged since the image was started. So a rewrite
- * mid-run never gets a stale picture, and a resumed or duplicate run never
- * replaces one that already landed.
+ * image, and its text is unchanged since the image was started. So a resumed
+ * or duplicate run never replaces a picture that already landed, or attaches
+ * one made from different text.
  */
 async function saveDayImage(
   calendarId: string,
@@ -510,7 +510,7 @@ async function runGeneration(calendarId: string): Promise<void> {
       imageQueue,
       IMAGE_CONCURRENCY,
       async (n) => {
-        // Re-read: the day may have been rewritten since the pass began.
+        // Re-read: another run may have pictured the day since the pass began.
         const day = (await loadDays(calendarId)).find((d) => d.dayNumber === n);
         if (!day || !dayHasContent(day) || day.imageKey) return;
         try {

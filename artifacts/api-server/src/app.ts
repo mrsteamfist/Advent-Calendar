@@ -41,6 +41,10 @@ app.use(express.urlencoded({ extended: true }));
 app.use(sessionMiddleware());
 
 app.use("/api", router);
+// Unknown API routes answer in JSON like every other API error.
+app.use("/api", (_req: Request, res: Response) => {
+  sendError(res, 404, "not_found", "Not found.");
+});
 
 app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
   req.log?.error({ err }, "unhandled error");

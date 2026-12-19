@@ -10,9 +10,6 @@ import {
   GenerateCalendarResponse,
   GetCalendarDayImageParams,
   PreviewCalendarResponse,
-  GenerateCalendarDayBody,
-  GenerateCalendarDayParams,
-  GenerateCalendarDayResponse,
   GetCalendarParams,
   GetCalendarResponse,
   ListCalendarsResponse,
@@ -55,7 +52,7 @@ import {
 } from "../lib/rules.ts";
 import {
   dayHasContent,
-  inPreviewStage,
+  canReplaceDay1,
   toDetail,
   toSummary,
 } from "../lib/serialize";
@@ -287,6 +284,21 @@ router.patch("/calendars/:calendarId", async (req, res) => {
     if (beyond) {
       return { beyond: beyond.dayNumber, dayCount: calendar.dayCount } as const;
     }
+    // Saved days are never replaced: `days` can only fill days that are
+    // still empty (manual recovery of missing text).
+    if (body.days?.length) {
+      const saved = await tx
+        .select()
+        .from(calendarDaysTable)
+        .where(eq(calendarDaysTable.calendarId, calendar.id));
+      const written = body.days
+        .map((day) => day.dayNumber)
+        .filter((n) => {
+          const existing = saved.find((d) => d.dayNumber === n);
+          return existing && dayHasContent(existing);
+        });
+      if (written.length) return { problem: "written", days: written } as const;
+    }
 
     const { days, ...fields } = body;
     await tx
@@ -327,6 +339,13 @@ router.patch("/calendars/:calendarId", async (req, res) => {
       "calendar_published",
       "Published calendars can't be changed. Create a new calendar instead.",
     );
+  } else if ("problem" in outcome && outcome.problem === "written") {
+    sendError(
+      res,
+      409,
+      "day_already_written",
+      `Saved days can't be replaced. Already written: ${outcome.days.join(", ")}.`,
+    );
   } else if ("beyond" in outcome) {
     sendError(
       res,
@@ -363,7 +382,9 @@ router.post("/calendars/:calendarId/preview", async (req, res) => {
       .select()
       .from(calendarDaysTable)
       .where(eq(calendarDaysTable.calendarId, calendar.id));
-    if (!inPreviewStage(days)) return "past_preview" as const;
+    if (!canReplaceDay1(calendar.generationStatus, days)) {
+      return "past_preview" as const;
+    }
 
     await tx
       .update(calendarDaysTable)
@@ -396,7 +417,7 @@ router.post("/calendars/:calendarId/preview", async (req, res) => {
       res,
       409,
       "preview_not_available",
-      "This calendar is past the preview. Regenerate single days instead.",
+      "Day 1 was already kept, so it can't be replaced. Saved days stay as they are.",
     );
   } else if ("busy" in outcome) {
     sendBusy(res, outcome.busy);
@@ -470,144 +491,6 @@ router.get("/calendars/:calendarId/days/:dayNumber/image", async (req, res) => {
   res.set("Cache-Control", "private, max-age=3600");
   res.type(image.mimeType).send(Buffer.from(image.dataBase64, "base64"));
 });
-
-router.post(
-  "/calendars/:calendarId/days/:dayNumber/generate",
-  async (req, res) => {
-    const params = parseOrReject(res, GenerateCalendarDayParams, req.params);
-    if (!params) return;
-    const body = parseOrReject(res, GenerateCalendarDayBody, req.body ?? {});
-    if (!body) return;
-    const ownerId = req.user!.id;
-
-    const [calendar] = await db
-      .select()
-      .from(calendarsTable)
-      .where(ownedCalendar(params.calendarId, ownerId));
-    if (!calendar) {
-      sendError(res, 404, "not_found", "Calendar not found.");
-      return;
-    }
-    if (calendar.status !== "draft") {
-      sendError(res, 409, "calendar_published", PUBLISHED_MESSAGE);
-      return;
-    }
-    if (calendar.generationStatus === "previewing") {
-      sendBusy(res, "previewing");
-      return;
-    }
-    if (params.dayNumber > calendar.dayCount) {
-      sendError(
-        res,
-        404,
-        "not_found",
-        `This calendar has ${calendar.dayCount} days, so there is no Day ${params.dayNumber}.`,
-      );
-      return;
-    }
-
-    const inputAllowed = await enforceModeration(res, [
-      calendar.title,
-      calendar.goal,
-      calendar.typeDetail,
-      body.instructions,
-    ]);
-    if (!inputAllowed) return;
-
-    const existingDays = await db
-      .select()
-      .from(calendarDaysTable)
-      .where(eq(calendarDaysTable.calendarId, calendar.id));
-
-    let generated;
-    try {
-      generated = await generateCalendarDayContent({
-        calendar,
-        dayNumber: params.dayNumber,
-        existingDays,
-        instructions: body.instructions,
-      });
-    } catch (error) {
-      logger.error({ err: error }, "day generation failed");
-      const message =
-        error instanceof GenerationError
-          ? error.message
-          : "Day generation failed. Please try again in a moment.";
-      sendError(res, 503, "generation_failed", message);
-      return;
-    }
-
-    const outputAllowed = await enforceModeration(
-      res,
-      flattenGeneratedDayForModeration(generated),
-    );
-    if (!outputAllowed) return;
-
-    // Art and Build days need their picture: make it from the new text now,
-    // so the rewrite never leaves a stale image. If it fails, the text is
-    // still saved and the missing picture can be retried ("Finish the
-    // calendar"); publishing waits for it.
-    let image: GeneratedImage | null = null;
-    if (typeIsImageFirst(calendar.type)) {
-      try {
-        image = await generateDayImage(
-          buildDayImagePrompt(calendar, generated, params.dayNumber),
-        );
-      } catch (error) {
-        logger.warn(
-          { err: error, calendarId: calendar.id, dayNumber: params.dayNumber },
-          "rewritten day's image failed",
-        );
-      }
-    }
-
-    const outcome = await db.transaction(async (tx) => {
-      const [locked] = await tx
-        .select()
-        .from(calendarsTable)
-        .where(ownedCalendar(calendar.id, ownerId))
-        .for("update");
-      if (!locked) return "not_found" as const;
-      if (locked.status !== "draft") return "published" as const;
-
-      await tx
-        .update(calendarDaysTable)
-        .set({
-          title: generated.title,
-          body: generated.body,
-          content: generated.content,
-          // The old image showed the old text.
-          imageKey: null,
-        })
-        .where(
-          and(
-            eq(calendarDaysTable.calendarId, locked.id),
-            eq(calendarDaysTable.dayNumber, params.dayNumber),
-          ),
-        );
-      await deleteDayImage(tx, locked.id, params.dayNumber);
-      if (image) await storeDayImage(tx, locked.id, params.dayNumber, image);
-      await tx
-        .update(calendarsTable)
-        .set({ updatedAt: new Date() })
-        .where(eq(calendarsTable.id, locked.id));
-      return loadDetail(tx, locked.id, ownerId);
-    });
-
-    if (outcome === "not_found" || outcome === null) {
-      sendError(res, 404, "not_found", "Calendar not found.");
-    } else if (outcome === "published") {
-      sendError(
-        res,
-        409,
-        "calendar_published",
-        "Published calendars can't be changed. Create a new calendar instead.",
-      );
-    } else {
-      res.json(GenerateCalendarDayResponse.parse(outcome));
-    }
-  },
-);
 
 router.post("/calendars/:calendarId/publish", async (req, res) => {
   const params = parseOrReject(res, GetCalendarParams, req.params);

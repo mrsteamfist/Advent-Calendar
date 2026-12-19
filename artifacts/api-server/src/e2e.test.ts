@@ -383,7 +383,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     assert.equal(imagePrompts.length, 2);
   });
 
-  it("refuses to accept, retry or regenerate days while a preview is being written", async () => {
+  it("refuses to accept or retry while a preview is being written", async () => {
     const { client, release } = gatedAi();
     setGenerationClient(client);
     try {
@@ -391,7 +391,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
         cookie: owner,
       });
       assert.equal(res.status, 202, res.text);
-      for (const path of ["generate", "preview", "days/2/generate"]) {
+      for (const path of ["generate", "preview"]) {
         const busy = await api("POST", `/calendars/${calendarId}/${path}`, {
           cookie: owner,
           body: {},
@@ -498,11 +498,48 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     assert.equal(res.body.error, "preview_not_available");
   });
 
-  it("blocks unsafe generation instructions before calling the AI", async () => {
-    const before = aiPrompts.length;
-    const res = await api("POST", `/calendars/${calendarId}/days/1/generate`, {
+  it("never offers a different Day 1 once Day 1 is kept, even if the rest failed", async () => {
+    const res = await api("POST", "/calendars", {
       cookie: owner,
-      body: { instructions: `Teach ${BLOCKED_TOPIC}` },
+      body: { ...newCalendar, title: "Kept, then failed", dayCount: 12 },
+    });
+    const id = res.body.id;
+    await waitForGeneration(id);
+    const kept = day(await getCalendar(id), 1);
+    // Every day after Day 1 fails: no other day gets content.
+    setGenerationClient({
+      images: fakeAi.images,
+      chat: {
+        completions: {
+          async create(params: { messages: { role: string; content: string }[] }) {
+            const prompt = params.messages.map((m) => m.content).join("\n");
+            if (!prompt.includes("Day to generate: Day 1 of")) throw new Error("outage");
+            return fakeAi.chat.completions.create(params);
+          },
+        },
+      },
+    });
+    try {
+      await api("POST", `/calendars/${id}/generate`, { cookie: owner });
+      await waitForGeneration(id);
+    } finally {
+      setGenerationClient(fakeAi);
+    }
+    const failed = await getCalendar(id);
+    assert.equal(failed.generationStatus, "failed");
+    assert.deepEqual(day(failed, 1), kept);
+    const retry = await api("POST", `/calendars/${id}/preview`, { cookie: owner });
+    assert.equal(retry.status, 409, retry.text);
+    assert.equal(retry.body.error, "preview_not_available");
+    assert.deepEqual(day(await getCalendar(id), 1), kept, "Day 1 stays as kept");
+    assert.equal((await api("DELETE", `/calendars/${id}`, { cookie: owner })).status, 204);
+  });
+
+  it("blocks unsafe calendar inputs before calling the AI", async () => {
+    const before = aiPrompts.length;
+    const res = await api("POST", "/calendars", {
+      cookie: owner,
+      body: { ...newCalendar, goal: `Teach ${BLOCKED_TOPIC}` },
     });
     assert.equal(res.status, 422);
     assert.equal(res.body.error, "content_blocked");
@@ -511,17 +548,21 @@ describe("end to end: preview, generate with AI, publish, share", () => {
 
   it("explains when Replit's AI integration is not set up", async () => {
     setGenerationClient(null);
+    let id: string;
     try {
-      const res = await api("POST", `/calendars/${calendarId}/days/7/generate`, {
+      const res = await api("POST", "/calendars", {
         cookie: owner,
-        body: {},
+        body: { ...newCalendar, title: "No AI configured" },
       });
-      assert.equal(res.status, 503);
-      assert.equal(res.body.error, "generation_failed");
-      assert.match(res.body.message, /Replit's OpenAI AI Integration/);
+      id = res.body.id;
+      await waitForGeneration(id);
     } finally {
       setGenerationClient(fakeAi);
     }
+    const detail = await getCalendar(id);
+    assert.equal(detail.generationStatus, "failed");
+    assert.match(detail.generationError, /Replit's OpenAI AI Integration/);
+    assert.equal((await api("DELETE", `/calendars/${id}`, { cookie: owner })).status, 204);
   });
 
   it("finishes the remaining days on the server when asked", async () => {
@@ -557,15 +598,22 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     assert.match(day24, /more involved, rewarding advanced step/);
   });
 
-  it("regenerates a single day with extra guidance", async () => {
-    const res = await api("POST", `/calendars/${calendarId}/days/5/generate`, {
+  it("has no way to rewrite a saved day", async () => {
+    const before = await getCalendar();
+    const route = await api("POST", `/calendars/${calendarId}/days/5/generate`, {
       cookie: owner,
       body: { instructions: "Use only circles" },
     });
-    assert.equal(res.status, 200, res.text);
-    const day5 = aiPrompts[aiPrompts.length - 1];
-    assert.match(day5, /Day to generate: Day 5 of/);
-    assert.match(day5, /Extra guidance for this day: Use only circles/);
+    assert.equal(route.status, 404, "the single-day rewrite route is gone");
+    const patch = await api("PATCH", `/calendars/${calendarId}`, {
+      cookie: owner,
+      body: { days: [{ dayNumber: 5, title: "Overwritten" }] },
+    });
+    assert.equal(patch.status, 409, patch.text);
+    assert.equal(patch.body.error, "day_already_written");
+    assert.match(patch.body.message, /Already written: 5\./);
+    assert.deepEqual(await getCalendar(), before, "nothing changed");
+    assert.ok(!aiPrompts.some((p) => p.includes("Extra guidance")));
   });
 
   it("publishes and issues a share link", async () => {
@@ -638,7 +686,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
       body: { title: "Changed" },
     });
     assert.equal(patch.status, 409);
-    for (const path of ["days/1/generate", "generate", "preview", "publish"]) {
+    for (const path of ["generate", "preview", "publish"]) {
       const res = await api("POST", `/calendars/${calendarId}/${path}`, {
         cookie: owner,
         body:
@@ -737,25 +785,34 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     }
   });
 
-  it("drops a day's old image when that day is regenerated", async () => {
+  it("fills empty days by hand but never overwrites a written one", async () => {
     const res = await api("POST", "/calendars", {
       cookie: owner,
-      body: { ...newCalendar, title: "Regenerated Day 1" },
+      body: { ...newCalendar, title: "Hand fill" },
     });
     const id = res.body.id;
     await waitForGeneration(id);
-    assert.ok(day(await getCalendar(id), 1).imageKey);
+    const preview = day(await getCalendar(id), 1);
 
-    const regen = await api("POST", `/calendars/${id}/days/1/generate`, {
+    // Day 1 is written: the whole request is refused, nothing is saved.
+    const mixed = await api("PATCH", `/calendars/${id}`, {
       cookie: owner,
-      body: { instructions: "Make it about stars" },
+      body: { days: [{ dayNumber: 2, title: "By hand" }, { dayNumber: 1, title: "Replaced" }] },
     });
-    assert.equal(regen.status, 200, regen.text);
-    assert.equal(day(regen.body, 1).imageKey, null);
-    assert.equal(
-      (await fetchImage(`/calendars/${id}/days/1/image`, owner)).status,
-      404,
-    );
+    assert.equal(mixed.status, 409, mixed.text);
+    assert.equal(mixed.body.error, "day_already_written");
+    let detail = await getCalendar(id);
+    assert.deepEqual(day(detail, 1), preview);
+    assert.equal(day(detail, 2).title, null);
+
+    const fill = await api("PATCH", `/calendars/${id}`, {
+      cookie: owner,
+      body: { days: [{ dayNumber: 2, title: "By hand", body: "Written by hand." }] },
+    });
+    assert.equal(fill.status, 200, fill.text);
+    detail = await getCalendar(id);
+    assert.equal(day(detail, 2).title, "By hand");
+    assert.deepEqual(day(detail, 1), preview);
     assert.equal((await api("DELETE", `/calendars/${id}`, { cookie: owner })).status, 204);
   });
 
@@ -770,9 +827,10 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     const patch = await api("PATCH", `/calendars/${id}`, {
       cookie: owner,
       body: {
-        days: Array.from({ length: 24 }, (_, i) => ({
-          dayNumber: i + 1,
-          title: `Hand-written day ${i + 1}`,
+        // Day 1 is the kept preview; only empty days can be filled.
+        days: Array.from({ length: 23 }, (_, i) => ({
+          dayNumber: i + 2,
+          title: `Hand-written day ${i + 2}`,
           body: "Written by hand.",
         })),
       },
@@ -872,13 +930,7 @@ describe("calendar length: 12 or 24 days", () => {
     assert.match(day4, /intermediate step/);
   });
 
-  it("has no days past 12 to edit, generate or show", async () => {
-    const gen = await api("POST", `/calendars/${twelveId}/days/13/generate`, {
-      cookie: owner,
-      body: {},
-    });
-    assert.equal(gen.status, 404, gen.text);
-    assert.match(gen.body.message, /has 12 days/);
+  it("has no days past 12 to edit or show", async () => {
     const patch = await api("PATCH", `/calendars/${twelveId}`, {
       cookie: owner,
       body: { days: [{ dayNumber: 13, title: "Extra" }] },
@@ -1312,72 +1364,6 @@ describe("Art and Build pictures for every day", () => {
     assert.equal(rows.rows[0].n, 12, "one image row per day, no duplicates");
   });
 
-  it("rewrites a single Art day with a new picture from the new text", async () => {
-    const id = await previewed({ title: "Rewrite me", type: "art", dayCount: 12 });
-    const before = await accepted(id);
-    const oldKey = day(before, 3).imageKey;
-    const from = imagePrompts.length;
-    const res = await api("POST", `/calendars/${id}/days/3/generate`, {
-      cookie: owner,
-      body: { instructions: "A snowy owl" },
-    });
-    assert.equal(res.status, 200, res.text);
-    assert.ok(day(res.body, 3).imageKey);
-    assert.notEqual(day(res.body, 3).imageKey, oldKey);
-    assert.equal(imagePrompts.length - from, 1);
-    assert.match(imagePrompts[imagePrompts.length - 1], /Day 3 of a 12-day/);
-    assert.equal(day(res.body, 4).imageKey, day(before, 4).imageKey, "other days untouched");
-    assert.equal(res.body.generationStatus, "complete");
-  });
-
-  it("keeps a rewritten day's text if its picture fails, then makes just that picture", async () => {
-    const id = await previewed({ title: "Rewrite, no picture", type: "build", dayCount: 12 });
-    await accepted(id);
-    setGenerationClient(failingImagesAi([7]));
-    let res;
-    try {
-      res = await api("POST", `/calendars/${id}/days/7/generate`, {
-        cookie: owner,
-        body: {},
-      });
-    } finally {
-      setGenerationClient(fakeAi);
-    }
-    assert.equal(res.status, 200, res.text);
-    assert.ok(day(res.body, 7).title);
-    assert.equal(day(res.body, 7).imageKey, null, "no stale picture is kept");
-    const publish = await api("POST", `/calendars/${id}/publish`, {
-      cookie: owner,
-      body: { startDate: todayUtc(), timeZone: "UTC" },
-    });
-    assert.equal(publish.body.error, "missing_images");
-    assert.match(publish.body.message, /Missing pictures: 7\./);
-
-    const textBefore = aiPrompts.length;
-    const from = imagePrompts.length;
-    const done = await accepted(id);
-    assert.equal(done.generationStatus, "complete");
-    assert.equal(aiPrompts.length, textBefore);
-    assert.equal(imagePrompts.length - from, 1);
-    assert.ok(day(done, 7).imageKey);
-  });
-
-  it("rewrites Day 1 during the preview with a new picture, without writing other days", async () => {
-    const id = await previewed({ title: "Preview rewrite", type: "art", dayCount: 12 });
-    const oldKey = day(await get(id), 1).imageKey;
-    const textBefore = aiPrompts.length;
-    const res = await api("POST", `/calendars/${id}/days/1/generate`, {
-      cookie: owner,
-      body: { instructions: "Make it a lighthouse" },
-    });
-    assert.equal(res.status, 200, res.text);
-    assert.equal(res.body.generationStatus, "preview_ready");
-    assert.ok(day(res.body, 1).imageKey);
-    assert.notEqual(day(res.body, 1).imageKey, oldKey);
-    assert.equal(aiPrompts.length, textBefore + 1, "only Day 1 was written");
-    assert.ok(res.body.days.slice(1).every((d: Json) => !d.title));
-  });
-
   it("makes Day 1's picture with the rest when the preview picture failed", async () => {
     setGenerationClient(failingImagesAi([1]));
     let id: string;
@@ -1440,49 +1426,4 @@ describe("Art and Build pictures for every day", () => {
     assert.ok(done.days.every((d: Json) => d.imageKey && d.title === `Old day ${d.dayNumber}`));
   });
 
-  it("never attaches a picture made from text that was rewritten meanwhile", async () => {
-    const id = await previewed({ title: "Race", type: "art", dayCount: 12 });
-    await accepted(id);
-    await pglite.query(
-      "update calendar_days set image_key = null where calendar_id = $1 and day_number = 2",
-      [id],
-    );
-    // The background run's picture for Day 2 waits; the rewrite's goes through.
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    let calls = 0;
-    setGenerationClient({
-      chat: fakeAi.chat,
-      images: {
-        async generate() {
-          calls++;
-          if (calls === 1) {
-            await gate;
-            return { data: [{ b64_json: Buffer.from("stale-picture").toString("base64") }] };
-          }
-          return { data: [{ b64_json: Buffer.from("fresh-picture").toString("base64") }] };
-        },
-      },
-    });
-    try {
-      const run = await api("POST", `/calendars/${id}/generate`, { cookie: owner });
-      assert.equal(run.status, 202);
-      while (calls === 0) await new Promise((resolve) => setTimeout(resolve, 2));
-      const rewrite = await api("POST", `/calendars/${id}/days/2/generate`, {
-        cookie: owner,
-        body: { instructions: "Something new" },
-      });
-      assert.equal(rewrite.status, 200, rewrite.text);
-      release();
-      await waitForGeneration(id);
-    } finally {
-      release();
-      setGenerationClient(fakeAi);
-    }
-    const image = await fetch(`${baseUrl}/api/calendars/${id}/days/2/image`, {
-      headers: { cookie: owner },
-    });
-    assert.equal(Buffer.from(await image.arrayBuffer()).toString(), "fresh-picture");
-    assert.equal((await get(id)).generationStatus, "complete");
-  });
 });

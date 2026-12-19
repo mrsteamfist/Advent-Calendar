@@ -81,11 +81,20 @@ export function toShared(
 }
 
 /**
- * Still at the preview stage: no day but Day 1 has content, so Day 1 can be
- * replaced with a new preview without losing anything else.
+ * Whether "Try a different Day 1" may replace Day 1: only before the owner
+ * accepts it. That is while its preview is ready, or after a preview that
+ * failed to write Day 1, and never once any other day has content. After
+ * acceptance (generating, complete, or a failed run with Day 1 saved) Day 1
+ * is never replaced.
  */
-export function inPreviewStage(days: CalendarDay[]): boolean {
-  return days.every((d) => d.dayNumber === 1 || !dayHasContent(d));
+export function canReplaceDay1(
+  generationStatus: Calendar["generationStatus"],
+  days: CalendarDay[],
+): boolean {
+  if (!days.every((d) => d.dayNumber === 1 || !dayHasContent(d))) return false;
+  if (generationStatus === "preview_ready") return true;
+  const day1 = days.find((d) => d.dayNumber === 1);
+  return generationStatus === "failed" && (!day1 || !dayHasContent(day1));
 }
 
 export function dayHasContent(d: CalendarDay): boolean {

@@ -245,7 +245,7 @@ export const UpdateCalendarBody = zod.object({
   "title": zod.string().max(updateCalendarBodyDaysItemTitleMax).nullish(),
   "body": zod.string().max(updateCalendarBodyDaysItemBodyMax).nullish(),
   "content": zod.record(zod.string(), zod.unknown()).optional()
-})).max(updateCalendarBodyDaysMax).optional()
+})).max(updateCalendarBodyDaysMax).optional().describe('Fill days that are still empty (manual recovery of missing text). Saved days are never replaced: a day that already has content is refused with 409 day_already_written.\n')
 })
 
 export const updateCalendarResponseOneDayCountDefault = 24;
@@ -398,71 +398,6 @@ export const GenerateCalendarResponse = zod.object({
   "publishedAt": zod.coerce.date().nullable(),
   "days": zod.array(zod.object({
   "dayNumber": zod.int().min(generateCalendarResponseTwoDaysItemDayNumberMin).max(generateCalendarResponseTwoDaysItemDayNumberMax),
-  "title": zod.string().nullable(),
-  "body": zod.string().nullable(),
-  "imageKey": zod.string().nullable(),
-  "content": zod.record(zod.string(), zod.unknown())
-}))
-}))
-
-
-/**
- * @summary Generate content for one draft day with AI and safety moderation
- */
-export const generateCalendarDayPathDayNumberMin = 1;
-export const generateCalendarDayPathDayNumberMax = 24;
-
-
-
-export const GenerateCalendarDayParams = zod.object({
-  "calendarId": zod.uuid(),
-  "dayNumber": zod.coerce.number().int().min(generateCalendarDayPathDayNumberMin).max(generateCalendarDayPathDayNumberMax)
-})
-
-export const generateCalendarDayBodyInstructionsMax = 500;
-
-
-
-export const GenerateCalendarDayBody = zod.object({
-  "instructions": zod.string().max(generateCalendarDayBodyInstructionsMax).optional().describe('Optional extra guidance for generating this specific day.')
-})
-
-export const generateCalendarDayResponseOneDayCountDefault = 24;
-export const generateCalendarDayResponseOneThemeNameMin = 1;
-export const generateCalendarDayResponseOneThemeNameMax = 80;
-
-export const generateCalendarDayResponseTwoDaysItemDayNumberMin = 1;
-export const generateCalendarDayResponseTwoDaysItemDayNumberMax = 24;
-
-
-
-export const GenerateCalendarDayResponse = zod.object({
-  "id": zod.uuid(),
-  "title": zod.string(),
-  "goal": zod.string(),
-  "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
-  "status": zod.enum(['draft', 'published']),
-  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(generateCalendarDayResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
-  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
-  "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
-  "theme": zod.object({
-  "name": zod.string().min(generateCalendarDayResponseOneThemeNameMin).max(generateCalendarDayResponseOneThemeNameMax),
-  "colors": zod.record(zod.string(), zod.string()).optional(),
-  "thumbnailKey": zod.string().optional()
-}),
-  "startDate": zod.string().nullable().describe('YYYY-MM-DD'),
-  "timeZone": zod.string(),
-  "shareToken": zod.string().nullable(),
-  "unlockedDays": zod.int(),
-  "createdAt": zod.coerce.date()
-}).and(zod.object({
-  "typeDetail": zod.string().nullable(),
-  "artMode": zod.union([zod.enum(['coloring', 'image']),zod.null()]),
-  "dailyMinutes": zod.int().nullable(),
-  "progressiveDifficulty": zod.boolean(),
-  "publishedAt": zod.coerce.date().nullable(),
-  "days": zod.array(zod.object({
-  "dayNumber": zod.int().min(generateCalendarDayResponseTwoDaysItemDayNumberMin).max(generateCalendarDayResponseTwoDaysItemDayNumberMax),
   "title": zod.string().nullable(),
   "body": zod.string().nullable(),
   "imageKey": zod.string().nullable(),

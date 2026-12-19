@@ -25,7 +25,6 @@ export * from './currentUserCreateBlockedReason';
 export * from './dayInput';
 export * from './dayInputContent';
 export * from './errorResponse';
-export * from './generateCalendarDayRequest';
 export * from './generationStatus';
 export * from './healthStatus';
 export * from './notFoundResponse';

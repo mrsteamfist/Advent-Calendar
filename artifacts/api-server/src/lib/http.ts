@@ -17,6 +17,7 @@ export type ErrorCode =
   | "calendar_published"
   | "incomplete_days"
   | "missing_images"
+  | "day_already_written"
   | "free_calendar_limit"
   | "paid_calendar_limit"
   | "generation_interval"
