@@ -51,9 +51,11 @@ Status labels used below:
   empty, so resumed or duplicate runs never overwrite content. If the owner
   leaves and no request reaches the API, a stalled run waits until the next
   visit; a Reserved VM deployment would keep it running regardless.
-- **Plan limits (owner decision, 2026-12-18):** every user has one calendar
-  at a time and there is no creation interval. `ACTIVE_PLAN_LIMITS` in
-  `rules.ts` enforces it; delete the calendar to make another. The design's
+- **Plan limits: OFF for testing (2026-12-18). Turn back on before launch.**
+  The intended rule is one calendar per user at a time with no creation
+  interval (`ONE_CALENDAR_PLAN_LIMITS` in `rules.ts`). While the owner tests,
+  `ACTIVE_PLAN_LIMITS` is unlimited; set it back to `ONE_CALENDAR_PLAN_LIMITS`
+  and restore the e2e test's second-create 403 check. The design's original
   free-plan limits are kept as `PRODUCT_DESIGN_PLAN_LIMITS`.
 - **End-to-end test:** `artifacts/api-server/src/e2e.test.ts` runs the real
   API against in-memory Postgres (PGlite) with fake AI and moderation.

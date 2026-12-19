@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   ACTIVE_PLAN_LIMITS,
+  ONE_CALENDAR_PLAN_LIMITS,
   checkCreateEligibility,
   localDate,
   newShareToken,
@@ -85,18 +86,38 @@ describe("checkCreateEligibility with the design limits", () => {
 });
 
 describe("checkCreateEligibility with the active limits", () => {
-  it("allows one calendar at a time for every plan, with no interval", () => {
+  // Off for testing; restore ONE_CALENDAR_PLAN_LIMITS before launch.
+  it("does not cap calendars while testing", () => {
     for (const plan of ["free", "paid"] as const) {
       assert.deepEqual(ACTIVE_PLAN_LIMITS[plan], {
-        ownedCalendars: 1,
+        ownedCalendars: null,
         generationIntervalDays: null,
       });
+      assert.deepEqual(
+        checkCreateEligibility({
+          plan,
+          activeOwnedCount: 50,
+          lastGenerationAt: daysAgo(0),
+          now,
+        }),
+        { ok: true },
+      );
+    }
+  });
+});
+
+describe("checkCreateEligibility with the one-calendar limits", () => {
+  const limits = ONE_CALENDAR_PLAN_LIMITS;
+
+  it("allows one calendar at a time for every plan, with no interval", () => {
+    for (const plan of ["free", "paid"] as const) {
       assert.deepEqual(
         checkCreateEligibility({
           plan,
           activeOwnedCount: 0,
           lastGenerationAt: daysAgo(0),
           now,
+          limits,
         }),
         { ok: true },
       );
@@ -106,6 +127,7 @@ describe("checkCreateEligibility with the active limits", () => {
           activeOwnedCount: 1,
           lastGenerationAt: daysAgo(0),
           now,
+          limits,
         }),
         {
           ok: false,
@@ -113,7 +135,12 @@ describe("checkCreateEligibility with the active limits", () => {
         },
       );
       assert.equal(
-        nextEligibleGenerationAt({ plan, lastGenerationAt: daysAgo(0), now }),
+        nextEligibleGenerationAt({
+          plan,
+          lastGenerationAt: daysAgo(0),
+          now,
+          limits,
+        }),
         null,
       );
     }

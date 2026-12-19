@@ -4,7 +4,7 @@
  * The AI and moderation providers are replaced with fakes; everything between
  * the HTTP request and the database is the production code path.
  *
- * Covers: sign-in gate, the one-calendar limit, server-side AI generation of
+ * Covers: sign-in gate, creating calendars (limit off while testing), server-side AI generation of
  * all 24 days (including a failed day and the retry), moderation blocks,
  * publishing, the public share link (locked days never leak), immutability
  * after publish, owner isolation and delete.
@@ -218,7 +218,7 @@ describe("end to end: create, generate with AI, publish, share", () => {
     );
   });
 
-  it("lets a signed-in user create one calendar at a time", async () => {
+  it("lets a signed-in user create a calendar", async () => {
     owner = await signIn("e2e-owner");
     const me = await api("GET", "/me", { cookie: owner });
     assert.equal(me.status, 200);
@@ -237,17 +237,12 @@ describe("end to end: create, generate with AI, publish, share", () => {
     assert.equal(res.body.shareToken, null);
     calendarId = res.body.id;
 
-    const second = await api("POST", "/calendars", {
-      cookie: owner,
-      body: { ...newCalendar, title: `${newCalendar.title} 2` },
-    });
-    assert.equal(second.status, 403, second.text);
-
     const list = await api("GET", "/calendars", { cookie: owner });
     assert.equal(list.body.length, 1);
+    // The calendar limit is off while testing (see ACTIVE_PLAN_LIMITS).
     const after = await api("GET", "/me", { cookie: owner });
-    assert.equal(after.body.canCreateCalendar, false);
-    assert.equal(after.body.createBlockedReason, "free_calendar_limit");
+    assert.equal(after.body.canCreateCalendar, true);
+    assert.equal(after.body.createBlockedReason, null);
 
     await waitForGeneration(calendarId);
     setGenerationClient(fakeAi);
@@ -472,7 +467,7 @@ describe("end to end: create, generate with AI, publish, share", () => {
     }
   });
 
-  it("allows a new calendar after deleting, and opens every day once the start date is 24+ days ago", async () => {
+  it("opens every day once the start date is 24+ days ago", async () => {
     const res = await api("POST", "/calendars", {
       cookie: owner,
       body: { ...newCalendar, title: "Started long ago" },
