@@ -5,6 +5,8 @@
  * Day by Day advent calendar API
  * OpenAPI spec version: 0.2.0
  */
+import type { ArtMode } from './artMode';
+import type { CalendarLength } from './calendarLength';
 import type { CalendarTheme } from './calendarTheme';
 import type { CalendarType } from './calendarType';
 import type { SharedDay } from './sharedDay';
@@ -13,9 +15,13 @@ export interface SharedCalendar {
   title: string;
   goal: string;
   type: CalendarType;
+  artMode: ArtMode | null;
+  dayCount: CalendarLength;
   theme: CalendarTheme;
   startDate: string;
   timeZone: string;
+  /** Open days, never more than dayCount */
   unlockedDays: number;
+  /** One entry per day, dayCount long */
   days: SharedDay[];
 }

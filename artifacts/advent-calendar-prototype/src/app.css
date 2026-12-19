@@ -333,3 +333,30 @@ button.day-tile { cursor:pointer; }
 .preview-image,.day-entry-image { display:block;width:100%;height:auto;aspect-ratio:1/1;object-fit:cover;background:#e8eee3; }
 .day-entry-image { max-width:520px;margin:14px 0;border-radius:10px; }
 .preview-actions { display:flex;flex-wrap:wrap;gap:10px;margin-top:14px; }
+
+/* Calendar length choice (12 or 24 days). */
+.length-choice { margin:0 0 18px;padding:0;border:0;min-width:0; }
+.length-options { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px; }
+.length-option { display:flex;gap:10px;align-items:flex-start;padding:12px 13px;border:1px solid var(--line);border-radius:10px;background:#fffdf8;cursor:pointer; }
+.length-option.selected { border-color:var(--green);background:#eef3ea; }
+.length-option input { margin-top:3px;accent-color:var(--green); }
+.length-option strong { display:block;color:var(--deep);font-size:14px; }
+.length-option small { display:block;color:var(--muted);font-size:12px;margin-top:2px; }
+.length-option:focus-within { outline:2px solid var(--green);outline-offset:2px; }
+@media (max-width:420px) { .length-options { grid-template-columns:1fr; } }
+
+/* A 12-day board: 4 x 3 on wide screens, 3 x 4 on phones. */
+.days-grid.count-12 { grid-template-columns:repeat(4,minmax(0,1fr)); }
+@media (max-width:640px) { .days-grid.count-12 { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+
+/* Per-type day layouts (see src/lib/dayView.ts). */
+.day-entry-image.lead { max-width:560px;margin:4px 0 16px; }
+.day-view.layout-image-only .day-entry-image { border:1px solid var(--line); }
+.day-prompt-text { margin:14px 0;padding:28px 24px;border-radius:12px;background:linear-gradient(160deg,#f6f1e6,#eef2ea);color:var(--deep);font:24px/1.3 Georgia,serif;letter-spacing:-.01em; }
+.day-image-note { margin:10px 0;padding:10px 12px;border-left:3px solid var(--gold);border-radius:6px;background:#fff7e6;color:#6f4d20;font-size:13px; }
+
+/* Motion is optional: honour the reader's system setting. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition:none!important;animation:none!important;scroll-behavior:auto!important; }
+  .day-tile.available:hover,.day-tile.complete:hover,.day-tile.empty:not(:disabled):hover { transform:none; }
+}

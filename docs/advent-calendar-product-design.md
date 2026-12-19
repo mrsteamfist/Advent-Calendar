@@ -7,8 +7,8 @@ as a decision.
 
 ## Product summary
 
-An account holder creates a 24-day calendar around a learning goal. AI helps
-generate its daily activities and its visual theme. After the creator reviews
+An account holder creates a 12- or 24-day calendar around a learning goal or a
+small ritual. AI helps generate its daily activities and its visual theme. After the creator reviews
 and publishes it, anyone with the share link can view the same fixed calendar.
 
 ## Confirmed requirements
@@ -30,9 +30,11 @@ and publishes it, anyone with the share link can view the same fixed calendar.
   the 25-day interval ends or wants to keep their current calendar while
   creating another.
 - Users may create multiple accounts. The product will not try to prevent this.
-- **Current build (owner decision, 2026-12-14):** calendar-count limits are
-  not enforced for any plan. The free-plan limits above stay the long-term
-  design and can be switched back on once paid plans exist.
+- **Current build:** calendar-count limits are **off for testing**
+  (2026-12-18). The intended launch rule is one calendar per user at a time,
+  with no creation interval (`ONE_CALENDAR_PLAN_LIMITS`); turn it back on
+  before launch. The free/paid limits above stay the long-term design for
+  when paid plans exist.
 
 ### Sharing and published content
 
@@ -47,12 +49,17 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 
 ### Calendar and daily activities
 
-- Each calendar has 24 days.
+- Each calendar has **12 or 24 days**, chosen by the creator (default 24).
+  The length is saved with the calendar and fixed after creation. It sets the
+  board, progress, generation, what "complete" means for publishing, and how
+  many days the share link can ever open. Calendars made before the choice
+  existed are 24 days.
 - Activity type is one of the calendar-generation inputs.
 - The calendar creator starts the calendar. That start date is Day 1 for all
   viewers; recipients do not get separate start dates.
 - Every viewer follows the same day-availability schedule anchored to that
-  shared start date.
+  shared start date. A day opens at midnight in the **time zone the creator
+  picks when publishing**, the same moment for everyone.
 - A calendar entry can contain text and, when relevant, an image.
 - Art entries are image-first and can be coloring pages or standalone images;
   titles are optional.
@@ -62,8 +69,8 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 - Prompt entries use a few words over a subtle background.
 - Recipe entries usually combine an image with ingredients and steps, but can
   be text-only when appropriate.
-- The day grid adapts to the screen, using a 4×6 or 6×4 arrangement as
-  appropriate.
+- The day grid adapts to the screen: 24 days use 6×4 or 4×6, and 12 days use
+  4×3 or 3×4.
 - Days have distinct visuals for opened, currently openable, and unopenable
   states.
 - Selecting an openable day shows that day's content full-screen.
@@ -85,9 +92,14 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 - Provide an example calendar generation that demonstrates how the user's
   choices affect the result.
 - Offer an optional “more difficult” setting that gradually increases the
-  difficulty of activities across the 24 days.
+  difficulty of activities across the calendar's days. Bands scale with the
+  length: the first quarter is beginner, up to two thirds intermediate, the
+  rest advanced (24 days: 1–6, 7–16, 17–24; 12 days: 1–3, 4–8, 9–12).
 - Do not ask for a starting level in this iteration.
 - Show a preview of the first day's entry for the selected calendar type.
+  **Built:** the creator fills in the form, then "Preview Day 1" generates a
+  real Day 1 (text and picture). "Keep Day 1 & make the rest" keeps that exact
+  Day 1 and writes the other days; "Try a different Day 1" replaces it.
 - Present AI-generated visual-theme options as thumbnails for the creator to
   choose from.
 - The creator can review and adjust the draft before publishing. The published
@@ -126,8 +138,9 @@ final requirements:
 
 - **Calendar type:** Choose a daily entry format such as art, build, prompt,
   recipe, quiz, challenge, or mini-lesson.
-- **Goal prompt:** Describe what the creator wants the 24 days to be about or
-  help someone do.
+- **Goal prompt:** "What are you counting down to?": a topic or small ritual
+  the calendar's days are about.
+- **Calendar length:** 12 or 24 days.
 - **Daily time:** Optionally set how long an activity should take.
 - **Difficulty progression:** Optionally increase difficulty across the
   calendar.
@@ -141,8 +154,8 @@ contains, and what the creator sees in the Day 1 preview. This affects calendar
 creation only: after publication, the shared calendar content remains fixed and
 identical for all viewers.
 
-The prototype demonstrates this with local preview changes only. It does not
-generate or save calendar content.
+The Day 1 preview is generated from the creator's real inputs, so it shows the
+type's actual format before the rest of the calendar is written.
 
 ## Current prototype calendar types
 
@@ -152,6 +165,19 @@ These formats are included in the prototype's calendar-type dropdown:
   A title is optional.
 - **Build:** One image-only reference per day for an object someone can model or
   make. The user creates the 3D model separately; no 3D model or STL is produced.
+
+**Known gap (2026-12-18):** only the Day 1 preview gets a picture. Art and
+Build days after Day 1 have their art direction / build description but no
+image yet. The day page says so ("This day's picture hasn't been made yet")
+instead of passing the text off as the entry, and the tests list this as a
+to-do, not a pass. Making every Art/Build day's image needs object storage
+and a per-day image cost decision.
+
+Each type's required content is checked on the server before a day is saved
+(recipe: ingredients and steps; quiz: question and answer; challenge: steps
+or a completion cue; mini-lesson: an example; art: an art description; build:
+a build description; prompt: its short text). AI output missing them is
+retried, never saved half-made.
 - **Prompt:** A short prompt shown over a subtle background.
 - **Recipe:** An image with recipe text, ingredients, and steps; a text-only
   entry is also valid.
@@ -170,7 +196,8 @@ separate calendar types.
 - Should the example generation show a sample result, a before-and-after, or
   both?
 - What exact content categories are disallowed beyond NSFW and dangerous
-  content, and how should a rejected request be explained?
+  content? (Current UI: restrictions are explained where they apply, when an
+  input is rejected, rather than as a standing warning during loading.)
 - How does a visitor save a link to the “Shared with me” collection?
 - How is each viewer's completion progress stored, and does viewing require an
   account to retain progress?
@@ -179,8 +206,8 @@ separate calendar types.
 - Does deleting a calendar erase its associated viewer progress?
 - What paid plans, calendar limits, and billing provider should be used?
 - Should mini-lessons include verified source links?
-- Which time zone defines when a day unlocks: the creator's, or each
-  viewer's? (Raised during implementation planning.)
+- ~~Which time zone defines when a day unlocks?~~ **Decided:** the time zone
+  the creator picks at publishing, the same for every viewer.
 
 ## Implementation notes
 
@@ -199,3 +226,34 @@ separate calendar types.
   deleting a calendar does not silently reset it.
 - See [implementation-plan.md](./implementation-plan.md) for the Replit
   database setup, proposed schema, API surface and build phases.
+
+## Future design note: caching similar generated content
+
+> **FUTURE — NOT IMPLEMENTED. Do not build until Christopher approves the
+> flow.** Recorded 2026-12-18 as a design direction only.
+
+Goal: reuse generated days (and later images) when a new calendar asks for
+the same thing, to cut AI cost and wait time, without leaking anyone's
+content.
+
+- **Exact match first.** Only reuse on an exact match of a normalized,
+  versioned cache key. No fuzzy matching in the first version.
+- **Key contents.** A hash of: key schema version; calendar type (and art
+  mode); calendar length; day number and difficulty band; normalized goal and
+  type detail (trimmed, case-folded, whitespace-collapsed); daily minutes;
+  progressive-difficulty flag; theme; and the model name plus a prompt
+  version. Changing the prompt or model bumps the prompt version, which
+  invalidates old entries automatically.
+- **Private by default.** A user's own drafts and published calendars stay
+  isolated. Only content that is both moderated and explicitly eligible
+  (for example, generated from inputs with no personal details, or opted in)
+  could ever be shared across users; the default is per-owner caching only.
+- **Similarity later, if at all.** Semantic/similar-request reuse would need
+  separate approval and controls: privacy review, ownership and consent rules,
+  re-running moderation on reuse, per-entry provenance, and a way to purge
+  entries (owner deletion, takedown, policy change).
+- **Invalidation.** Entries expire on key-version or prompt-version change,
+  on moderation-policy change, and when the source calendar's owner deletes
+  it (no reuse of deleted content). Keep a TTL as a backstop.
+- **Never cache** creator-written guidance ("extra guidance for this day"),
+  hand edits, or anything from a published calendar's share view.

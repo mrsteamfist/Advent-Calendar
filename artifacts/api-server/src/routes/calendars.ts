@@ -44,7 +44,8 @@ import { logger } from "../lib/logger";
 import { moderateText, ModerationUnavailableError } from "../lib/moderation.ts";
 import {
   checkCreateEligibility,
-  DAYS_PER_CALENDAR,
+  DEFAULT_DAY_COUNT,
+  dayNumbers,
   isValidTimeZone,
   newShareToken,
 } from "../lib/rules.ts";
@@ -199,15 +200,16 @@ router.post("/calendars", async (req, res) => {
         dailyMinutes: body.dailyMinutes ?? null,
         progressiveDifficulty: body.progressiveDifficulty ?? false,
         theme: body.theme,
+        dayCount: body.dayCount ?? DEFAULT_DAY_COUNT,
         // Day 1 is written first as a preview; the rest waits for approval.
         generationStatus: "previewing",
         generationHeartbeatAt: new Date(),
       })
       .returning();
     await tx.insert(calendarDaysTable).values(
-      Array.from({ length: DAYS_PER_CALENDAR }, (_, i) => ({
+      dayNumbers(calendar.dayCount).map((dayNumber) => ({
         calendarId: calendar.id,
-        dayNumber: i + 1,
+        dayNumber,
       })),
     );
     await tx
@@ -275,6 +277,12 @@ router.patch("/calendars/:calendarId", async (req, res) => {
       .for("update");
     if (!calendar) return "not_found" as const;
     if (calendar.status !== "draft") return "published" as const;
+    const beyond = (body.days ?? []).find(
+      (day) => day.dayNumber > calendar.dayCount,
+    );
+    if (beyond) {
+      return { beyond: beyond.dayNumber, dayCount: calendar.dayCount } as const;
+    }
 
     const { days, ...fields } = body;
     await tx
@@ -314,6 +322,13 @@ router.patch("/calendars/:calendarId", async (req, res) => {
       409,
       "calendar_published",
       "Published calendars can't be changed. Create a new calendar instead.",
+    );
+  } else if ("beyond" in outcome) {
+    sendError(
+      res,
+      400,
+      "validation_error",
+      `days: this calendar has ${outcome.dayCount} days, so Day ${outcome.beyond} can't be edited.`,
     );
   } else {
     res.json(UpdateCalendarResponse.parse(outcome));
@@ -477,6 +492,15 @@ router.post(
       sendBusy(res, "previewing");
       return;
     }
+    if (params.dayNumber > calendar.dayCount) {
+      sendError(
+        res,
+        404,
+        "not_found",
+        `This calendar has ${calendar.dayCount} days, so there is no Day ${params.dayNumber}.`,
+      );
+      return;
+    }
 
     const inputAllowed = await enforceModeration(res, [
       calendar.title,
@@ -604,10 +628,7 @@ router.post("/calendars/:calendarId/publish", async (req, res) => {
       .select()
       .from(calendarDaysTable)
       .where(eq(calendarDaysTable.calendarId, calendar.id));
-    const empty = Array.from(
-      { length: DAYS_PER_CALENDAR },
-      (_, i) => i + 1,
-    ).filter((n) => {
+    const empty = dayNumbers(calendar.dayCount).filter((n) => {
       const d = days.find((x) => x.dayNumber === n);
       return !d || !dayHasContent(d);
     });

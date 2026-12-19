@@ -492,6 +492,14 @@ components:
           format: date-time
       required: [id, displayName, email, profileImageUrl, plan, canCreateCalendar, createBlockedReason, nextEligibleGenerationAt]
 
+    CalendarLength:
+      type: integer
+      enum: [12, 24]
+      default: 24
+      description: >
+        How many days the calendar has. Chosen at creation (default 24) and
+        fixed after; calendars made before the choice existed are 24.
+
     GenerationStatus:
       type: string
       enum: [previewing, preview_ready, generating, complete, failed]
@@ -514,6 +522,8 @@ components:
           $ref: "#/components/schemas/CalendarType"
         status:
           $ref: "#/components/schemas/CalendarStatus"
+        dayCount:
+          $ref: "#/components/schemas/CalendarLength"
         generationStatus:
           $ref: "#/components/schemas/GenerationStatus"
         generationError:
@@ -536,7 +546,7 @@ components:
           type: string
           format: date-time
       required:
-        [id, title, goal, type, status, generationStatus, generationError, theme, startDate, timeZone, shareToken, unlockedDays, createdAt]
+        [id, title, goal, type, status, dayCount, generationStatus, generationError, theme, startDate, timeZone, shareToken, unlockedDays, createdAt]
 
     CalendarDay:
       type: object
@@ -622,6 +632,8 @@ components:
           maximum: 240
         progressiveDifficulty:
           type: boolean
+        dayCount:
+          $ref: "#/components/schemas/CalendarLength"
         theme:
           $ref: "#/components/schemas/CalendarTheme"
       required: [title, goal, type, theme]
@@ -706,6 +718,12 @@ components:
           type: string
         type:
           $ref: "#/components/schemas/CalendarType"
+        artMode:
+          oneOf:
+            - $ref: "#/components/schemas/ArtMode"
+            - type: "null"
+        dayCount:
+          $ref: "#/components/schemas/CalendarLength"
         theme:
           $ref: "#/components/schemas/CalendarTheme"
         startDate:
@@ -714,8 +732,10 @@ components:
           type: string
         unlockedDays:
           type: integer
+          description: Open days, never more than dayCount
         days:
           type: array
+          description: One entry per day, dayCount long
           items:
             $ref: "#/components/schemas/SharedDay"
-      required: [title, goal, type, theme, startDate, timeZone, unlockedDays, days]
+      required: [title, goal, type, artMode, dayCount, theme, startDate, timeZone, unlockedDays, days]

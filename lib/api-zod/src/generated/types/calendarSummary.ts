@@ -5,6 +5,7 @@
  * Day by Day advent calendar API
  * OpenAPI spec version: 0.2.0
  */
+import type { CalendarLength } from './calendarLength';
 import type { CalendarStatus } from './calendarStatus';
 import type { CalendarTheme } from './calendarTheme';
 import type { CalendarType } from './calendarType';
@@ -16,6 +17,7 @@ export interface CalendarSummary {
   goal: string;
   type: CalendarType;
   status: CalendarStatus;
+  dayCount: CalendarLength;
   generationStatus: GenerationStatus;
   /**
      * Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)

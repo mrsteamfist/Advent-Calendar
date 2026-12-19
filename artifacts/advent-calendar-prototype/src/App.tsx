@@ -4,6 +4,7 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
+import { dayView, type DayInput, type DayView } from '@/lib/dayView';
 import './app.css';
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, CircleHelp, Clock3,
@@ -45,9 +46,14 @@ type TutorialDay = {
   dayNumber: number; state: 'complete' | 'available' | 'locked' | 'empty';
   title: string; body: string; image?: string;
 };
+type CalendarLength = 12 | 24;
+const calendarLengths: { value: CalendarLength; hint: string }[] = [
+  { value: 12, hint: 'A shorter run, about two weeks' },
+  { value: 24, hint: 'The classic advent countdown' },
+];
 type CalendarDraft = {
   title: string; goal: string; type: ActivityKind; typeDetail: string; artMode: 'coloring' | 'image';
-  progressiveDifficulty: boolean; theme: string;
+  progressiveDifficulty: boolean; theme: string; dayCount: CalendarLength;
 };
 type ActivityKind = 'Art' | 'Build' | 'Prompt' | 'Recipe' | 'Quiz' | 'Challenge' | 'Mini-lesson';
 
@@ -142,7 +148,7 @@ function SignInRequired({ returnTo }: { returnTo: string }) {
 function Header({ active, user }: { active?: 'dashboard' | 'create'; user?: CurrentUser }) {
   return <header className="topbar">
     <Link className="brand" href="/dashboard" data-testid="link-brand">
-      <span className="brand-mark">24</span><span className="brand-name">Day by Day</span>
+      <span className="brand-mark" aria-hidden="true">24</span><span className="brand-name">Day by Day</span>
     </Link>
     <nav className="nav" aria-label="Main navigation">
       <Link href="/dashboard" aria-current={active === 'dashboard' ? 'page' : undefined} data-testid="link-calendars">My calendars</Link>
@@ -167,7 +173,7 @@ function SignIn() {
   return <div className="daybyday">
     <header className="topbar">
       <Link className="brand" href="/" data-testid="link-brand">
-        <span className="brand-mark">24</span><span className="brand-name">Day by Day</span>
+        <span className="brand-mark" aria-hidden="true">24</span><span className="brand-name">Day by Day</span>
       </Link>
       <a className="nav" href={signInHref('/dashboard')} data-testid="link-sign-in-top">Sign in <ArrowRight size={14} /></a>
     </header>
@@ -182,7 +188,7 @@ function SignIn() {
             <div className="paper-grid">{Array.from({ length: 8 }, (_, i) => <span key={i}>{String(i + 1).padStart(2, '0')}</span>)}</div>
             <span className="paper-title">Day by Day</span>
           </div>
-          <span className="seal">24</span>
+          <span className="seal" aria-hidden="true">24</span>
         </div>
         <div className="signin-footer"><span className="initials">M</span><span>Made for curious minds and slow mornings</span></div>
       </section>
@@ -229,21 +235,21 @@ function Dashboard() {
       <div className="section-head"><div><p className="eyebrow">Made by you</p><h2 id="owned-heading">Your calendars</h2></div><span className="count-pill">{calendarList.length} {calendarList.length === 1 ? 'calendar' : 'calendars'}</span></div>
       {calendarList.length > 0 ? <div className="calendar-list">{calendarList.map((calendar: CalendarSummary) => <div className="calendar-list-item" key={calendar.id}>
         <Link href={`/calendar/${calendar.id}`} className="owned-card" data-testid={`card-calendar-${calendar.id}`}>
-          <div className="owned-visual"><div className="owned-paper"><em>{calendar.status === 'published' ? 'SHARED CALENDAR' : 'CALENDAR DRAFT'}</em><strong>{calendar.title}</strong><span>24 little steps</span></div><span className="yours">{calendar.status.toUpperCase()}</span></div>
+          <div className="owned-visual"><div className="owned-paper"><em>{calendar.status === 'published' ? 'SHARED CALENDAR' : 'CALENDAR DRAFT'}</em><strong>{calendar.title}</strong><span>{calendar.dayCount} little steps</span></div><span className="yours">{calendar.status.toUpperCase()}</span></div>
           <div className="owned-info">
             <span className="tagline">{calendarTypeLabel(calendar.type)} · {calendar.theme.name}</span><h3>{calendar.title}</h3>
             <p>{calendar.goal}</p>
-            <div className="owned-meta"><span><BookOpen size={14} /> 24 days</span><span><Clock3 size={14} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : calendar.generationStatus === 'generating' ? 'Writing days…' : calendar.generationStatus === 'previewing' ? 'Making preview…' : calendar.generationStatus === 'preview_ready' ? 'Preview ready' : 'Draft'}</span><span>{calendar.status === 'published' ? 'Published' : 'Not published'}</span></div>
+            <div className="owned-meta"><span><BookOpen size={14} /> {calendar.dayCount} days</span><span><Clock3 size={14} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : calendar.generationStatus === 'generating' ? 'Writing days…' : calendar.generationStatus === 'previewing' ? 'Making preview…' : calendar.generationStatus === 'preview_ready' ? 'Preview ready' : 'Draft'}</span><span>{calendar.status === 'published' ? 'Published' : 'Not published'}</span></div>
           </div>
         </Link>
         {calendar.shareToken && <div className="calendar-share-actions"><CopyShareLinkButton shareToken={calendar.shareToken} label="Copy share link" /><a className="text-link calendar-share-link" href={`/share/${calendar.shareToken}`} data-testid={`link-share-${calendar.id}`}>Open public page <ArrowRight size={14} /></a></div>}
-      </div>)}</div> : <div className="empty-state"><strong>No calendars yet.</strong><br />Create your first 24-day calendar. It will be saved to your account.</div>}
+      </div>)}</div> : <div className="empty-state"><strong>No calendars yet.</strong><br />Make your first calendar, 12 or 24 days long. It’s saved to your account.</div>}
     </section>
     <section className="shared-section" aria-labelledby="shared-heading">
       <div className="section-head"><div><p className="eyebrow">A little kindness, passed along</p><h2 id="shared-heading">Shared with you</h2><p className="section-intro">Shared calendars open straight from their link; no account needed.</p></div><span className="shared-count"><Users size={14} /> Link access</span></div>
       <div className="empty-state">When someone shares a calendar link, open it to view the same published calendar they created.</div>
     </section>
-    <aside className="bottom-note"><span className="mini-calendar"><strong>24</strong></span><span><strong>New to Day by Day?</strong> <Link href="/guide" className="text-link">Read the calendar guide <ArrowRight size={14} /></Link></span></aside>
+    <aside className="bottom-note"><span className="mini-calendar" aria-hidden="true"><strong>24</strong></span><span><strong>New to Day by Day?</strong> <Link href="/guide" className="text-link">Read the calendar guide <ArrowRight size={14} /></Link></span></aside>
   </main></Shell>;
 }
 
@@ -326,53 +332,41 @@ function asText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-function DayContentDetails({ content }: { content: Record<string, unknown> | null | undefined }) {
+/** The API's day, plus its calendar's type, as input for dayView. */
+function toDayInput(
+  calendar: { type: ApiCalendarType; artMode?: 'coloring' | 'image' | null },
+  day: { title: string | null; body: string | null; imageKey: string | null; content: Record<string, unknown> | null | undefined },
+): DayInput {
+  return { type: calendar.type, artMode: calendar.artMode ?? null, ...day };
+}
+
+/** A day's picture, text and type-specific details, laid out per dayView. */
+function DayBody({ view, body, imageUrl }: { view: DayView; body: string | null; imageUrl: string | null }) {
   const [revealAnswer, setRevealAnswer] = useState(false);
-  if (!content || Object.keys(content).length === 0) return null;
-
-  const prepTime = asText(content.prepTime);
-  const ingredients = asTextList(content.ingredients);
-  const steps = asTextList(content.steps);
-  const question = asText(content.question);
-  const options = asTextList(content.options);
-  const answer = asText(content.answer);
-  const explanation = asText(content.explanation);
-  const completionCue = asText(content.completionCue);
-  const example = asText(content.example);
-  const takeaway = asText(content.takeaway);
-  const reflectionCue = asText(content.reflectionCue);
-  const artPrompt = asText(content.artPrompt);
-  const styleNote = asText(content.styleNote);
-  const referenceDescription = asText(content.referenceDescription);
-  const dimensionsHint = asText(content.dimensionsHint);
-
-  const hasKnown = Boolean(
-    prepTime || ingredients.length || steps.length || question || options.length ||
-    answer || explanation || completionCue || example || takeaway || reflectionCue ||
-    artPrompt || styleNote || referenceDescription || dimensionsHint
-  );
-  if (!hasKnown) return null;
-
-  return <div className="day-structured">
-    {prepTime && <p className="structured-pill">Time: {prepTime}</p>}
-    {question && <div className="structured-block"><strong>Question</strong><p>{question}</p></div>}
-    {options.length > 0 && <div className="structured-block"><strong>Options</strong><ul>{options.map((opt, idx) => <li key={idx}>{opt}</li>)}</ul></div>}
-    {(answer || explanation) && <div className="structured-block">
-      {!revealAnswer
-        ? <button type="button" className="btn soft" onClick={() => setRevealAnswer(true)} data-testid="button-reveal-answer">Reveal answer</button>
-        : <>
-            {answer && <p><strong>Answer:</strong> {answer}</p>}
-            {explanation && <p>{explanation}</p>}
-          </>}
+  return <div className={`day-view layout-${view.layout}`}>
+    {view.image === 'shown' && imageUrl && <img className={view.layout === 'standard' || view.layout === 'prompt' ? 'day-entry-image' : 'day-entry-image lead'} src={imageUrl} alt={view.imageAlt} />}
+    {view.image === 'missing' && view.imageNote && <p className="day-image-note" role="note" data-testid="note-image-missing">{view.imageNote}</p>}
+    {view.showBody && body && <p className={view.layout === 'prompt' ? 'day-prompt-text' : 'body-copy'}>{body}</p>}
+    {view.sections.length > 0 && <div className="day-structured">
+      {view.sections.map((section) => {
+        if (section.kind === 'pill') return <p key={section.label} className="structured-pill">{section.label}: {section.text}</p>;
+        if (section.kind === 'list') {
+          const items = section.items.map((item, idx) => <li key={idx}>{item}</li>);
+          return <div key={section.label} className="structured-block"><strong>{section.label}</strong>{section.ordered ? <ol>{items}</ol> : <ul>{items}</ul>}</div>;
+        }
+        if (section.kind === 'reveal') {
+          return <div key={section.label} className="structured-block">
+            {!revealAnswer
+              ? <button type="button" className="btn soft" onClick={() => setRevealAnswer(true)} data-testid="button-reveal-answer">Reveal the answer</button>
+              : <div aria-live="polite">
+                  {section.answer && <p><strong>{section.label}:</strong> {section.answer}</p>}
+                  {section.explanation && <p>{section.explanation}</p>}
+                </div>}
+          </div>;
+        }
+        return <div key={section.label} className="structured-block"><strong>{section.label}</strong><p>{section.text}</p></div>;
+      })}
     </div>}
-    {ingredients.length > 0 && <div className="structured-block"><strong>Ingredients</strong><ul>{ingredients.map((item, idx) => <li key={idx}>{item}</li>)}</ul></div>}
-    {steps.length > 0 && <div className="structured-block"><strong>Steps</strong><ol>{steps.map((item, idx) => <li key={idx}>{item}</li>)}</ol></div>}
-    {completionCue && <div className="structured-block"><strong>Done when</strong><p>{completionCue}</p></div>}
-    {example && <div className="structured-block"><strong>Example</strong><p>{example}</p></div>}
-    {takeaway && <div className="structured-block"><strong>Key takeaway</strong><p>{takeaway}</p></div>}
-    {reflectionCue && <div className="structured-block"><strong>Prompt to sit with</strong><p>{reflectionCue}</p></div>}
-    {artPrompt && <div className="structured-block"><strong>Art direction</strong><p>{artPrompt}</p>{styleNote && <p className="small-muted" style={{ textAlign: 'left', marginTop: 4 }}>{styleNote}</p>}</div>}
-    {referenceDescription && <div className="structured-block"><strong>Build reference</strong><p>{referenceDescription}</p>{dimensionsHint && <p className="small-muted" style={{ textAlign: 'left', marginTop: 4 }}>Size hint: {dimensionsHint}</p>}</div>}
   </div>;
 }
 
@@ -449,7 +443,7 @@ function PublishPanel({ calendar }: { calendar: ApiCalendarDetail }) {
       setError('Choose the date Day 1 opens.');
       return;
     }
-    if (!window.confirm(`Publish “${calendar.title}”? Its content will be locked and a share link will be created.`)) return;
+    if (!window.confirm(`Publish “${calendar.title}”? Its ${calendar.dayCount} days will be locked and a share link will be created.`)) return;
     publish.mutate({ calendarId: calendar.id, data: { startDate, timeZone } }, {
       onSuccess: async (updated) => {
         queryClient.setQueryData(getGetCalendarQueryKey(calendar.id), updated);
@@ -460,9 +454,9 @@ function PublishPanel({ calendar }: { calendar: ApiCalendarDetail }) {
   };
 
   return <section className="share-panel" aria-labelledby="publish-heading">
-    <p className="eyebrow">All 24 days are ready</p>
+    <p className="eyebrow">All {calendar.dayCount} days are ready</p>
     <h2 id="publish-heading">Publish and get a share link.</h2>
-    <p className="body-copy">Day 1 opens on the start date, then one new day opens each midnight in the chosen time zone. After publishing, the content can’t be changed.</p>
+    <p className="body-copy">Day 1 opens on the start date, then one more day opens each midnight in the time zone you choose, until all {calendar.dayCount} are open. After publishing, the days can’t be changed.</p>
     <div className="publish-fields">
       <label className="detail-label">Day 1 opens on
         <input type="date" className="text-field" value={startDate} onChange={(event) => setStartDate(event.target.value)} data-testid="input-start-date" />
@@ -489,37 +483,36 @@ function PreviewPanel({ calendar, onAccept, onRetry, busy }: {
 }) {
   const day1 = calendar.days.find((day) => day.dayNumber === 1);
   const ready = calendar.generationStatus === 'preview_ready' && day1 && hasDayContent(day1);
+  const rest = calendar.dayCount - 1;
   if (calendar.generationStatus === 'previewing') {
-    return <section className="preview-stage" role="status" data-testid="status-preview-writing">
+    return <section className="preview-stage" role="status" aria-live="polite" data-testid="status-preview-writing">
       <p className="eyebrow">Your Day 1 preview</p>
-      <div className="generation-progress-text"><WandSparkles size={14} /> Writing Day 1 and painting its picture… this can take up to a minute.</div>
-      <p className="small-muted" style={{ textAlign: 'left' }}>Everything is checked for NSFW and harmful content first. You can leave this page; the preview keeps going.</p>
+      <p className="generation-progress-text"><WandSparkles size={14} aria-hidden="true" /> We’re getting Day 1 ready. You can leave this page and come back to your preview.</p>
     </section>;
   }
   if (!ready || !day1) {
     return <section className="preview-stage" data-testid="panel-preview-failed">
       <p className="eyebrow">Your Day 1 preview</p>
-      <div className="form-error" role="alert">{calendar.generationError ?? 'The preview could not be made.'}</div>
-      <div className="preview-actions"><button type="button" className="btn" onClick={onRetry} disabled={busy} data-testid="button-retry-preview"><WandSparkles size={15} /> Try again</button></div>
+      <div className="form-error" role="alert">{calendar.generationError ?? 'Day 1 couldn’t be made this time.'}</div>
+      <div className="preview-actions"><button type="button" className="btn" onClick={onRetry} disabled={busy} data-testid="button-retry-preview"><WandSparkles size={15} aria-hidden="true" /> Try a different Day 1</button></div>
     </section>;
   }
-  return <section className="preview-stage" data-testid="panel-preview-ready">
+  const view = dayView(toDayInput(calendar, day1));
+  return <section className="preview-stage" aria-labelledby="preview-heading" data-testid="panel-preview-ready">
     <p className="eyebrow">Your Day 1 preview</p>
-    <h2 className="preview-stage-title">Do you like this first day?</h2>
-    <p className="body-copy">If you keep it, it becomes Day 1 and AI writes the other 23 days to match. Or try again for a different Day 1.</p>
+    <h2 id="preview-heading" className="preview-stage-title">Do you like this Day 1?</h2>
+    <p className="body-copy">Keep it, and it stays as Day 1 while the other {rest} days are written to match. Or try a different Day 1.</p>
     <div className="preview-paper">
-      <div className="preview-paper-top"><span>YOUR DAY ONE</span><span>01 / 24</span></div>
-      {day1.imageKey && <img className="preview-image" src={ownerDayImageUrl(calendar.id, 1, day1.imageKey)} alt={`Illustration for ${day1.title ?? 'Day 1'}`} data-testid="img-preview" />}
+      <div className="preview-paper-top"><span>YOUR DAY ONE</span><span>01 / {String(calendar.dayCount).padStart(2, '0')}</span></div>
       <div className="preview-copy">
-        <h2>{day1.title}</h2>
-        {day1.body && <p>{day1.body}</p>}
-        <DayContentDetails content={day1.content} />
+        <h3>{view.showTitle ? day1.title : 'Day 1'}</h3>
+        <DayBody view={view} body={day1.body} imageUrl={day1.imageKey ? ownerDayImageUrl(calendar.id, 1, day1.imageKey) : null} />
       </div>
     </div>
     {calendar.generationError && <p className="small-muted" style={{ textAlign: 'left' }} data-testid="note-preview">{calendar.generationError}</p>}
     <div className="preview-actions">
-      <button type="button" className="btn" onClick={onAccept} disabled={busy} data-testid="button-generate-rest"><Sparkles size={15} /> Generate the rest of the calendar</button>
-      <button type="button" className="btn soft" onClick={onRetry} disabled={busy} data-testid="button-retry-preview"><WandSparkles size={15} /> Try again</button>
+      <button type="button" className="btn" onClick={onAccept} disabled={busy} data-testid="button-generate-rest"><Sparkles size={15} aria-hidden="true" /> Keep Day 1 &amp; make the rest</button>
+      <button type="button" className="btn soft" onClick={onRetry} disabled={busy} data-testid="button-retry-preview"><WandSparkles size={15} aria-hidden="true" /> Try a different Day 1</button>
     </div>
   </section>;
 }
@@ -587,11 +580,12 @@ function CalendarPage() {
   if (!calendarQuery.data) return <Shell user={account.data}><main className="page"><div className="empty-state" role="alert">{getErrorMessage(calendarQuery.error, 'This calendar could not be found.')}</div></main></Shell>;
 
   const calendar = calendarQuery.data;
+  const dayCount = calendar.dayCount;
   const contentDays = calendar.days.filter(hasDayContent).length;
-  const remaining = 24 - contentDays;
+  const remaining = dayCount - contentDays;
   const generating = calendar.status === 'draft' && calendar.generationStatus === 'generating';
   const previewStage = inPreviewStage(calendar);
-  const tileDays: TutorialDay[] = Array.from({ length: 24 }, (_, index) => {
+  const tileDays: TutorialDay[] = Array.from({ length: dayCount }, (_, index) => {
     const dayNumber = index + 1;
     const day = calendar.days.find((candidate) => candidate.dayNumber === dayNumber);
     const hasContent = day ? hasDayContent(day) : false;
@@ -628,22 +622,22 @@ function CalendarPage() {
         <p className="eyebrow">{calendarTypeLabel(calendar.type)} · {calendar.status}</p>
         <h1 className="display guide-title">{calendar.title}</h1>
         <p className="body-copy">{calendar.goal}</p>
-        <p className="small-muted" style={{ textAlign: 'left' }}>Theme: {calendar.theme.name} · {contentDays} of 24 days have content</p>
+        <p className="small-muted" style={{ textAlign: 'left' }}>Theme: {calendar.theme.name} · {contentDays} of {dayCount} days written</p>
       </div>
       <div className="calendar-header-actions">
         {calendar.status === 'draft' && remaining > 0 && !generating && !previewStage
           && <button type="button" className="btn" onClick={() => generateRemaining(calendar)} disabled={generateCalendar.isPending} data-testid="button-generate-remaining">
-              <WandSparkles size={15} /> {remaining === 24 ? 'Generate all 24 days' : `Generate remaining days (${remaining})`}
+              <WandSparkles size={15} aria-hidden="true" /> {remaining === dayCount ? `Write all ${dayCount} days` : `Write the remaining ${remaining} ${remaining === 1 ? 'day' : 'days'}`}
             </button>}
         <button type="button" className="btn soft" onClick={deleteThisCalendar} disabled={deleteCalendar.isPending} data-testid="button-delete-calendar">
           {deleteCalendar.isPending ? 'Deleting…' : 'Delete calendar'}
         </button>
       </div>
     </div>
-    {generating && <div className="generation-progress" role="status" data-testid="status-generation-progress">
-      <div className="generation-progress-text"><WandSparkles size={14} /> Writing your days with AI… {contentDays} of 24 done</div>
-      <div className="generation-progress-track"><span style={{ width: `${Math.round((contentDays / 24) * 100)}%` }} /></div>
-      <p className="small-muted" style={{ textAlign: 'left' }}>Each day is checked for NSFW and harmful content before it is saved. You can open finished days while the rest are written, or leave this page; writing continues on our side.</p>
+    {generating && <div className="generation-progress" data-testid="status-generation-progress">
+      <p className="generation-progress-text" role="status" aria-live="polite"><WandSparkles size={14} aria-hidden="true" /> Writing your days… {contentDays} of {dayCount} done</p>
+      <div className="generation-progress-track" role="progressbar" aria-label="Days written" aria-valuemin={0} aria-valuemax={dayCount} aria-valuenow={contentDays}><span style={{ width: `${Math.round((contentDays / dayCount) * 100)}%` }} /></div>
+      <p className="small-muted" style={{ textAlign: 'left' }}>Finished days open as they arrive. You can leave this page and come back; we’ll keep writing.</p>
     </div>}
     {deleteError && <div className="form-error" role="alert">{deleteError}</div>}
     {!previewStage && calendar.status === 'draft' && calendar.generationStatus === 'failed' && calendar.generationError && <div className="form-error" role="alert" data-testid="alert-generate-error">{calendar.generationError}</div>}
@@ -656,9 +650,9 @@ function CalendarPage() {
       onRetry={() => retryPreview(calendar)}
       busy={generateCalendar.isPending || previewCalendar.isPending}
     />}
-    {!previewStage && <section className="calendar-board" aria-label="24-day Advent calendar">
+    {!previewStage && <section className="calendar-board" aria-label={`${dayCount}-day calendar`}>
         <div className="board-head"><div><span className="board-kicker">Your calendar</span><strong>One small step at a time</strong></div><span className="opened-pill"><Clock3 size={13} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : 'Draft'}</span></div>
-        <div className="days-grid">{tileDays.map((day) => <DayTile key={day.dayNumber} day={day} onOpen={() => {
+        <div className={`days-grid count-${calendar.dayCount}`}>{tileDays.map((day) => <DayTile key={day.dayNumber} day={day} onOpen={() => {
           if (day.state !== 'locked') setLocation(`/calendar/${calendar.id}/day/${day.dayNumber}`);
         }} />)}</div>
         <div className="board-foot"><span>{calendar.status === 'published' ? `Day 1: ${calendar.startDate ?? 'not set'}` : 'Draft content is visible only to you.'}</span><strong>{calendar.timeZone}</strong></div>
@@ -692,11 +686,12 @@ function CalendarDayEntry() {
 
   const calendar = calendarQuery.data;
   const day = calendar.days.find((candidate) => candidate.dayNumber === dayNumber);
-  if (!day || dayNumber < 1 || dayNumber > 24) return <NotFound />;
+  if (!day || dayNumber < 1 || dayNumber > calendar.dayCount) return <NotFound />;
   const locked = calendar.status === 'published' && dayNumber > calendar.unlockedDays;
   if (locked) return <Shell user={account.data}><main className="page"><div className="empty-state"><strong>This day is not open yet.</strong><br />It will open according to the calendar’s shared schedule.</div></main></Shell>;
 
   const dayPopulated = hasDayContent(day);
+  const view = dayView(toDayInput(calendar, day));
   const handleGenerate = () => {
     setGenerateError('');
     generateDay.mutate(
@@ -720,15 +715,15 @@ function CalendarDayEntry() {
 
   return <div className="daybyday"><Header user={account.data} /><main className="day-screen">
     <article className="day-entry"><div className="day-entry-inner">
-      <div className="day-entry-top"><span>{calendar.title}</span><span>DAY {String(dayNumber).padStart(2, '0')} / 24</span></div>
-      <div className="day-entry-number">{String(dayNumber).padStart(2, '0')}</div>
+      <div className="day-entry-top"><span>{calendar.title}</span><span>DAY {String(dayNumber).padStart(2, '0')} / {String(calendar.dayCount).padStart(2, '0')}</span></div>
+      <div className="day-entry-number" aria-hidden="true">{String(dayNumber).padStart(2, '0')}</div>
       <p className="eyebrow">A small step, just for today</p>
-      <h1>{day.title || `Day ${dayNumber}`}</h1>
-      {day.body ? <p className="body-copy">{day.body}</p> : <p className="body-copy">This day has not been written yet.</p>}
-      <DayContentDetails content={day.content} />
-      {day.imageKey && <img className="day-entry-image" src={ownerDayImageUrl(calendar.id, dayNumber, day.imageKey)} alt={`Illustration for ${day.title ?? `Day ${dayNumber}`}`} />}
+      <h1>{view.showTitle && day.title ? day.title : `Day ${dayNumber}`}</h1>
+      {dayPopulated
+        ? <DayBody view={view} body={day.body} imageUrl={day.imageKey ? ownerDayImageUrl(calendar.id, dayNumber, day.imageKey) : null} />
+        : <p className="body-copy">This day hasn’t been written yet.</p>}
       {calendar.status === 'draft' && (
-        <section className="day-generator-box" aria-label={`Generate Day ${dayNumber}`}>
+        <section className="day-generator-box" aria-label={`Write Day ${dayNumber}`}>
           <label className="detail-label" htmlFor="day-instructions" style={{ marginTop: 0 }}>
             Extra guidance for Day {dayNumber} (optional)
             <input
@@ -752,12 +747,12 @@ function CalendarDayEntry() {
             >
               <WandSparkles size={15} />
               {generateDay.isPending
-                ? 'Checking safety & generating…'
-                : dayPopulated ? `Regenerate Day ${dayNumber}` : `Generate Day ${dayNumber}`}
+                ? `Writing Day ${dayNumber}…`
+                : dayPopulated ? `Rewrite Day ${dayNumber}` : `Write Day ${dayNumber}`}
             </button>
             <span className="small-muted" style={{ textAlign: 'left', margin: 0 }}>
-              <ShieldCheck size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-              Checked for NSFW &amp; inappropriate language before saving.
+              <ShieldCheck size={13} style={{ verticalAlign: 'middle', marginRight: 4 }} aria-hidden="true" />
+              Keep it family-friendly. If we can’t use your guidance, we’ll say why.
             </span>
           </div>
           {generateError && <div className="form-error" role="alert" data-testid="alert-day-generate-error">{generateError}</div>}
@@ -765,7 +760,7 @@ function CalendarDayEntry() {
       )}
       <div className="entry-actions">
         <Link href={`/calendar/${calendar.id}`} className="btn soft" data-testid="link-return-calendar"><ArrowLeft size={15} /> Return to calendar</Link>
-        {dayNumber < 24 && <Link href={`/calendar/${calendar.id}/day/${dayNumber + 1}`} className="btn" data-testid="link-next-day">Next day <ArrowRight size={15} /></Link>}
+        {dayNumber < calendar.dayCount && <Link href={`/calendar/${calendar.id}/day/${dayNumber + 1}`} className="btn" data-testid="link-next-day">Next day <ArrowRight size={15} /></Link>}
       </div>
     </div></article>
   </main></div>;
@@ -792,9 +787,9 @@ function SharedCalendarPage() {
     <p className="body-copy">{calendar.goal}</p>
     <div className="guide-legend"><span><i className="legend-dot available" /> Available today</span><span><i className="legend-dot locked" /> Opens soon</span></div>
     <div className="guide-grid">
-      <section className="calendar-board" aria-label="24-day shared Advent calendar">
+      <section className="calendar-board" aria-label={`${calendar.dayCount}-day shared calendar`}>
         <div className="board-head"><div><span className="board-kicker">{calendar.theme.name}</span><strong>One shared calendar, same for everyone</strong></div><span className="opened-pill"><Clock3 size={13} /> {calendar.unlockedDays} open</span></div>
-        <div className="days-grid">{tileDays.map((day) => <DayTile key={day.dayNumber} day={day} onOpen={() => {
+        <div className={`days-grid count-${calendar.dayCount}`}>{tileDays.map((day) => <DayTile key={day.dayNumber} day={day} onOpen={() => {
           if (day.state !== 'locked') {
             setSelectedDay(day.dayNumber);
             setLocation(`/share/${params.shareToken}/day/${day.dayNumber}`);
@@ -822,17 +817,16 @@ function SharedDayEntry() {
   if (!sharedQuery.data) return <div className="daybyday"><Header /><main className="page"><div className="empty-state" role="alert">{getErrorMessage(sharedQuery.error, 'This shared calendar could not be found.')}</div></main></div>;
   const calendar = sharedQuery.data;
   const day = calendar.days.find((candidate) => candidate.dayNumber === dayNumber);
-  if (!day || dayNumber < 1 || dayNumber > 24) return <NotFound />;
-  if (day.state === 'locked') return <div className="daybyday"><Header /><main className="page"><div className="empty-state"><strong>This day is not open yet.</strong><br />The shared calendar will reveal it on the same date for everyone.</div></main></div>;
+  if (!day || dayNumber < 1 || dayNumber > calendar.dayCount) return <NotFound />;
+  if (day.state === 'locked') return <div className="daybyday"><Header /><main className="page"><div className="empty-state"><strong>This day isn’t open yet.</strong><br />It opens on the same date for everyone who has the link.</div></main></div>;
+  const view = dayView(toDayInput(calendar, { ...day, content: day.content ?? {} }));
   return <div className="daybyday"><Header /><main className="day-screen">
     <article className="day-entry"><div className="day-entry-inner">
-      <div className="day-entry-top"><span>{calendar.title}</span><span>DAY {String(dayNumber).padStart(2, '0')} / 24</span></div>
-      <div className="day-entry-number">{String(dayNumber).padStart(2, '0')}</div>
+      <div className="day-entry-top"><span>{calendar.title}</span><span>DAY {String(dayNumber).padStart(2, '0')} / {String(calendar.dayCount).padStart(2, '0')}</span></div>
+      <div className="day-entry-number" aria-hidden="true">{String(dayNumber).padStart(2, '0')}</div>
       <p className="eyebrow">A small step, just for today</p>
-      <h1>{day.title || `Day ${dayNumber}`}</h1>
-      <p className="body-copy">{day.body || 'This day has no text entry.'}</p>
-      {day.imageKey && <img className="day-entry-image" src={sharedDayImageUrl(params.shareToken, dayNumber, day.imageKey)} alt={`Illustration for ${day.title ?? `Day ${dayNumber}`}`} />}
-      <DayContentDetails content={day.content} />
+      <h1>{view.showTitle && day.title ? day.title : `Day ${dayNumber}`}</h1>
+      <DayBody view={view} body={day.body} imageUrl={day.imageKey ? sharedDayImageUrl(params.shareToken, dayNumber, day.imageKey) : null} />
       <div className="entry-actions"><Link href={`/share/${params.shareToken}`} className="btn soft"><ArrowLeft size={15} /> Return to calendar</Link></div>
     </div></article>
   </main></div>;
@@ -857,7 +851,7 @@ function Generator() {
   const [submitError, setSubmitError] = useState('');
   const [draft, setDraft] = useState<CalendarDraft>({
     title: 'A little winter ritual', goal: 'Make winter days feel a little cozier', type: 'Recipe', typeDetail: typeConfig.Recipe.detail,
-    artMode: 'coloring', progressiveDifficulty: false, theme: themeChoices[0],
+    artMode: 'coloring', progressiveDifficulty: false, theme: themeChoices[0], dayCount: 24,
   });
   const config = typeConfig[draft.type];
   const update = <K extends keyof CalendarDraft>(key: K, value: CalendarDraft[K]) => setDraft(previous => ({ ...previous, [key]: value }));
@@ -866,7 +860,7 @@ function Generator() {
   const submit = async () => {
     setSubmitError('');
     if (!formComplete) {
-      setSubmitError('Fill in the title, the goal and what each day should cover before generating a preview.');
+      setSubmitError('Add a title, what you’re counting down to, and what each day should cover, then preview Day 1.');
       return;
     }
     try {
@@ -878,6 +872,7 @@ function Generator() {
           typeDetail: draft.typeDetail.trim() || undefined,
           ...(draft.type === 'Art' ? { artMode: draft.artMode } : {}),
           progressiveDifficulty: draft.progressiveDifficulty,
+          dayCount: draft.dayCount,
           theme: { name: draft.theme },
         },
       });
@@ -895,21 +890,31 @@ function Generator() {
   if (account.isError && getErrorStatus(account.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo="/create" /></div>;
   if (!account.data) return <div className="daybyday"><Header /><SignInRequired returnTo="/create" /></div>;
   return <Shell active="create" user={account.data}><main className="page">
-    <div className="generator-intro"><div><p className="eyebrow">A small ritual, made for you</p><h1 className="display">Make room for a little wonder.</h1><p className="body-copy">Describe your calendar, then generate a preview of Day 1 with its own picture. Keep it and AI writes the other 23 days, or try again for a different Day 1.</p></div><span className="demo-note"><ShieldCheck size={13} /> SAVED TO YOUR ACCOUNT</span></div>
+    <div className="generator-intro"><div><p className="eyebrow">A small ritual, made for you</p><h1 className="display">Make room for a little wonder.</h1><p className="body-copy">Describe your calendar and preview Day 1, picture included. Keep it and the rest of your days are written to match, or try a different Day 1.</p></div><span className="demo-note"><ShieldCheck size={13} /> SAVED TO YOUR ACCOUNT</span></div>
     <label className="form-title" htmlFor="calendar-title">Calendar title</label>
     <input id="calendar-title" className="text-field" maxLength={120} value={draft.title} onChange={event => update('title', event.target.value)} data-testid="input-calendar-title" />
     <div className="divider" />
     <div className="generator-layout single">
       <section className="form-panel">
         <div className="section-kicker"><span>First, the good part</span><span>01 / 03</span></div>
-        <label className="form-title" htmlFor="goal">What should this calendar be about?</label>
-        <p className="help">Describe the goal, theme, or idea you want to build around.</p>
-        <textarea id="goal" className="textarea-field" maxLength={2000} rows={3} value={draft.goal} onChange={event => update('goal', event.target.value)} data-testid="input-calendar-goal" />
+        <label className="form-title" htmlFor="goal">What are you counting down to?</label>
+        <p className="help" id="goal-help">Pick a topic or a small ritual to look forward to.</p>
+        <textarea id="goal" className="textarea-field" maxLength={2000} rows={3} value={draft.goal} onChange={event => update('goal', event.target.value)} aria-describedby="goal-help" data-testid="input-calendar-goal" />
         <div className="input-foot"><span>Specific is lovely, but not required.</span><span>{draft.goal.length} / 2000</span></div>
         <div className="divider" />
-        <div className="section-kicker"><span>Choose a calendar type</span><span>02 / 03</span></div>
+        <div className="section-kicker"><span>Shape the days</span><span>02 / 03</span></div>
+        <fieldset className="length-choice" aria-describedby="length-help">
+          <legend className="form-title">Calendar length</legend>
+          <p className="help" id="length-help">Choose 12 or 24 days.</p>
+          <div className="length-options">
+            {calendarLengths.map(({ value, hint }) => <label key={value} className={`length-option ${draft.dayCount === value ? 'selected' : ''}`}>
+              <input type="radio" name="calendar-length" value={value} checked={draft.dayCount === value} onChange={() => update('dayCount', value)} data-testid={`radio-length-${value}`} />
+              <span><strong>{value} days</strong><small>{hint}</small></span>
+            </label>)}
+          </div>
+        </fieldset>
         <label className="form-title" htmlFor="calendar-type">Type of calendar</label>
-        <p className="help">The type shapes the entry format and first-day preview.</p>
+        <p className="help">The type shapes each day’s format and your Day 1 preview.</p>
         <select id="calendar-type" className="select-field" value={draft.type} onChange={event => changeType(event.target.value as ActivityKind)} data-testid="select-calendar-type">
           {Object.keys(typeConfig).map(type => <option key={type} value={type}>{type}</option>)}
         </select>
@@ -922,21 +927,21 @@ function Generator() {
           <input id="type-detail" className="text-field" value={draft.typeDetail} onChange={event => update('typeDetail', event.target.value)} data-testid="input-type-detail" />
         </label>
         <div className="output-note"><span className="output-label">{draft.type === 'Build' ? 'IMAGE-ONLY REFERENCE' : config.format}</span><span>{draft.type === 'Art' ? `${draft.artMode === 'coloring' ? 'Coloring page' : 'Standalone image'}; title optional. ` : ''}{config.description}</span></div>
-        <label className="check-row"><input type="checkbox" checked={draft.progressiveDifficulty} onChange={event => update('progressiveDifficulty', event.target.checked)} data-testid="checkbox-progressive-difficulty" /><span><strong>Make each day more difficult</strong><small>Increase complexity gradually across 24 days where it fits this type.</small></span></label>
+        <label className="check-row"><input type="checkbox" checked={draft.progressiveDifficulty} onChange={event => update('progressiveDifficulty', event.target.checked)} data-testid="checkbox-progressive-difficulty" /><span><strong>Make each day more difficult</strong><small>Build up gradually across the {draft.dayCount} days, where it suits this type.</small></span></label>
         <div className="divider" />
         <div className="section-kicker"><span>Set the scene</span><span>03 / 03</span></div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><span className="form-title">Choose a whole-calendar theme</span><span className="output-label">FREE</span></div>
-        <p className="help">A little wrapping paper for all 24 days.</p>
+        <p className="help">A little wrapping paper for all {draft.dayCount} days.</p>
         <div className="themes" role="group" aria-label="Calendar themes">{themeChoices.map((theme, index) => <button key={theme} className={`theme-option ${draft.theme === theme ? 'selected' : ''}`} type="button" aria-pressed={draft.theme === theme} onClick={() => update('theme', theme)} data-testid={`button-theme-${index + 1}`}>
-          <span className={`swatch ${index === 1 ? 'quilt' : index === 2 ? 'sky' : ''}`}><span className="swatch-card">24</span></span><strong>{theme}</strong><small>Included</small>{draft.theme === theme && <span className="theme-check"><Check size={11} /></span>}
+          <span className={`swatch ${index === 1 ? 'quilt' : index === 2 ? 'sky' : ''}`}><span className="swatch-card" aria-hidden="true">{draft.dayCount}</span></span><strong>{theme}</strong><small>Included</small>{draft.theme === theme && <span className="theme-check"><Check size={11} /></span>}
         </button>)}</div>
       </section>
     </div>
     <section className="rules"><div><p className="eyebrow">The promise of Day by Day</p><h2>Small enough to keep.</h2></div><div className="rule"><span className="rule-num">01</span><span><strong>Gentle by design.</strong><br />One small thing at a time.</span></div><div className="rule"><span className="rule-num">02</span><span><strong>Safe and thoughtful.</strong><br />No dangerous content.</span></div><div className="rule"><span className="rule-num">03</span><span><strong>One shared version.</strong><br />Published content is the same for everyone.</span></div></section>
     <div className="generator-bottom">
-      <p><LockKeyhole size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />{formComplete ? 'Your draft is saved to your account.' : 'Fill in every field to generate a preview.'}</p>
+      <p><LockKeyhole size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />{formComplete ? 'Your draft is saved to your account.' : 'Fill in every field to preview Day 1.'}</p>
       <button className="btn" type="button" onClick={submit} disabled={createCalendar.isPending || !formComplete || !account.data.canCreateCalendar} data-testid="button-create-calendar-submit">
-        {createCalendar.isPending ? 'Starting your preview…' : 'Generate preview'} <ArrowRight size={15} />
+        {createCalendar.isPending ? 'Starting your preview…' : 'Preview Day 1'} <ArrowRight size={15} aria-hidden="true" />
       </button>
     </div>
     {!account.data.canCreateCalendar && <div className="form-error" role="status">

@@ -11,6 +11,7 @@ export * from './badRequestResponse';
 export * from './calendarDay';
 export * from './calendarDayContent';
 export * from './calendarDetail';
+export * from './calendarLength';
 export * from './calendarStatus';
 export * from './calendarSummary';
 export * from './calendarTheme';

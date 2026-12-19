@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   date,
   index,
   integer,
@@ -24,7 +26,7 @@ export type CalendarTheme = {
 };
 
 /**
- * A 24-day calendar. Drafts are editable by the owner; once `status` is
+ * A 12- or 24-day calendar. Drafts are editable by the owner; once `status` is
  * `published` the calendar and its days are an immutable snapshot.
  * Soft-deleted rows (`deletedAt` set) must never be served.
  */
@@ -46,6 +48,11 @@ export const calendarsTable = pgTable(
       .notNull()
       .default(false),
     theme: jsonb("theme").$type<CalendarTheme>().notNull(),
+    /**
+     * How many days the calendar has: 12 or 24, chosen at creation and fixed
+     * after. The default keeps calendars made before the choice existed at 24.
+     */
+    dayCount: integer("day_count").notNull().default(24),
     /**
      * Server-side generation of empty days. New calendars start `generating`;
      * the default covers rows that predate server-side generation.
@@ -74,7 +81,10 @@ export const calendarsTable = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (table) => [index("calendars_owner_idx").on(table.ownerId)],
+  (table) => [
+    index("calendars_owner_idx").on(table.ownerId),
+    check("calendars_day_count_allowed", sql`${table.dayCount} in (12, 24)`),
+  ],
 );
 
 export type Calendar = typeof calendarsTable.$inferSelect;

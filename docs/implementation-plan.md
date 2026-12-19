@@ -71,8 +71,32 @@ Status labels used below:
   `ACTIVE_PLAN_LIMITS` is unlimited; set it back to `ONE_CALENDAR_PLAN_LIMITS`
   and restore the e2e test's second-create 403 check. The design's original
   free-plan limits are kept as `PRODUCT_DESIGN_PLAN_LIMITS`.
-- **End-to-end test:** `artifacts/api-server/src/e2e.test.ts` runs the real
-  API against in-memory Postgres (PGlite) with fake AI and moderation.
+- **Calendar length: 12 or 24 days (2026-12-18).** `calendars.day_count`
+  (int, not null, default 24, check `in (12, 24)`) is added by `db push`;
+  the change is additive, so existing calendars read as 24. The create body
+  takes optional `dayCount` (12 | 24, validated by the generated Zod schema
+  and the DB check). The server derives everything from the saved count:
+  days created, generation queue, difficulty bands, publish completeness,
+  `unlockedDayCount(..., dayCount)` and the share view (`dayCount` days,
+  never more open). Days past the length are 404 (generate, image) or 400
+  (PATCH). `calendar_days`' 1-24 check stays, since 24 is the longest.
+- **Per-type content (2026-12-18).** `api-server/src/lib/dayContent.ts`
+  lists what each type's day must contain; the generator rejects output that
+  lacks it, so the run retries instead of saving a mismatched day. The
+  website lays out each type with `advent-calendar-prototype/src/lib/dayView.ts`
+  (pure, unit-tested). Art and Build days after Day 1 have no image yet: the
+  page labels that, and the tests mark it `todo` (see the product design's
+  "Known gap").
+- **Fixed (2026-12-18):** the "write the rest" run could ask the AI for
+  "Day undefined" near the end of the queue (a worker checked the queue
+  length, awaited, then shifted). Workers now take a day before awaiting.
+- **Tests.** API: `pnpm --filter @workspace/api-server test` (unit tests plus
+  `src/e2e.test.ts`, the real API against in-memory Postgres via PGlite with
+  fake AI and moderation; it sets `DATABASE_POOL_MAX=1` because PGlite has a
+  single session). Website: `pnpm --filter @workspace/advent-calendar-prototype test`
+  (Node's built-in runner and type stripping, no extra dependencies).
+- **Future (not implemented):** caching similar generated content. See the
+  product design's "Future design note"; it waits on Christopher's approval.
 - **Later phases:** AI images and object storage, theme thumbnails, saved
   shared calendars, viewer progress and billing are not built yet. Do not
   make AI calls from the browser.
@@ -268,6 +292,9 @@ types in `artifacts/advent-calendar-prototype/src/App.tsx` (`Calendar`,
 | `art_mode` | enum `coloring` \| `image`, nullable | Art only |
 | `daily_minutes` | int, nullable | Optional (open whether required) |
 | `progressive_difficulty` | boolean | |
+| `day_count` | int, default 24 | 12 or 24 (check constraint); fixed after creation |
+| `generation_status` | enum `previewing` \| `preview_ready` \| `generating` \| `complete` \| `failed` | Default `complete` for older rows |
+| `generation_error`, `generation_heartbeat_at` | text, timestamptz, nullable | Run failure/note; stale heartbeat resumes the run |
 | `theme` | jsonb | Chosen theme (name, colors, thumbnail key) |
 | `start_date` | date, nullable | Day 1; set by creator |
 | `time_zone` | text | IANA zone (see 3.4) |
@@ -332,7 +359,7 @@ generated files by hand.
 | --- | --- | --- |
 | `GET /api/me` | session | Current user, plan, `canCreateCalendar` and next eligible generation date |
 | `GET /api/calendars` | session | Owned calendars (saved ones come later) |
-| `POST /api/calendars` | session | Create draft (checks plan limits and 25-day rule) |
+| `POST /api/calendars` | session | Create draft with optional `dayCount` (12 or 24, default 24); starts the Day 1 preview. Checks plan limits (off while testing) |
 | `GET /api/calendars/:id` | owner | Full draft or published calendar |
 | `PATCH /api/calendars/:id` | owner | Edit draft fields and days (draft only) |
 | `POST /api/calendars/:id/preview` | owner | Write a new Day 1 preview (text + image) in the background (draft, preview stage only, 202) |

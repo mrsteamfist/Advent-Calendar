@@ -9,7 +9,9 @@
  * rest on the server (including a failed day and the retry); conflicts while
  * a run is busy or past the preview; moderation blocks; publishing; the
  * public share link and images (locked days never leak); immutability after
- * publish; owner isolation; deleting mid-run.
+ * publish; owner isolation; deleting mid-run; 12- and 24-day calendars
+ * (including rows from before the length choice); and all seven calendar
+ * types' content.
  */
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -35,6 +37,26 @@ const aiPrompts: string[] = [];
 const imagePrompts: string[] = [];
 const FAKE_PNG = Buffer.from("fake-png-bytes-for-tests");
 
+/** Content of the right shape for each calendar type, tagged with the day. */
+function fakeContentFor(type: string, day: number): Json {
+  switch (type) {
+    case "recipe":
+      return { prepTime: "10 min", ingredients: [`Ingredient for day ${day}`], steps: [`Cook day ${day}`] };
+    case "quiz":
+      return { question: `Question for day ${day}?`, options: ["A", "B"], answer: "A", explanation: `Because of day ${day}` };
+    case "mini_lesson":
+      return { example: `Example for day ${day}`, takeaway: `Takeaway for day ${day}` };
+    case "prompt":
+      return { reflectionCue: `Reflect on day ${day}` };
+    case "art":
+      return { artPrompt: `Art scene for day ${day}`, styleNote: "Soft lines" };
+    case "build":
+      return { referenceDescription: `Build object for day ${day}`, dimensionsHint: "10 cm" };
+    default:
+      return { steps: [`Step one for day ${day}`, "Step two"], completionCue: `Done with day ${day}` };
+  }
+}
+
 /** Fake of Replit's OpenAI integration: answers in the generator's JSON shape. */
 const fakeAi = {
   images: {
@@ -49,6 +71,7 @@ const fakeAi = {
         const prompt = params.messages.map((m) => m.content).join("\n");
         aiPrompts.push(prompt);
         const day = Number(/Day to generate: Day (\d+)/.exec(prompt)?.[1]);
+        const type = /Calendar type: (\w+)/.exec(prompt)?.[1] ?? "challenge";
         return {
           choices: [
             {
@@ -56,10 +79,7 @@ const fakeAi = {
                 content: JSON.stringify({
                   title: `Generated title for day ${day}`,
                   body: `Generated body for day ${day}.`,
-                  content: {
-                    steps: [`Step one for day ${day}`, "Step two"],
-                    completionCue: `Done with day ${day}`,
-                  },
+                  content: fakeContentFor(type, day),
                 }),
               },
             },
@@ -298,6 +318,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     assert.equal(res.status, 201, res.text);
     assert.equal(res.body.status, "draft");
     assert.equal(res.body.generationStatus, "previewing");
+    assert.equal(res.body.dayCount, 24, "24 days when no length is chosen");
     assert.equal(res.body.days.length, 24);
     assert.equal(res.body.shareToken, null);
     calendarId = res.body.id;
@@ -773,5 +794,314 @@ describe("end to end: preview, generate with AI, publish, share", () => {
 
   it("returns 404 for an unknown share link", async () => {
     assert.equal((await api("GET", "/shared/not-a-real-token")).status, 404);
+  });
+});
+
+describe("calendar length: 12 or 24 days", () => {
+  let owner: string;
+  let twelveId: string;
+  const day = (detail: Json, n: number) =>
+    detail.days.find((d: Json) => d.dayNumber === n);
+  const getCalendar = async (id: string) =>
+    (await api("GET", `/calendars/${id}`, { cookie: owner })).body;
+
+  before(async () => {
+    owner = await signIn("e2e-length-owner");
+  });
+
+  it("accepts only 12 or 24", async () => {
+    for (const dayCount of [0, 10, 13, 23, 25, 30, "12", null]) {
+      const res = await api("POST", "/calendars", {
+        cookie: owner,
+        body: { ...newCalendar, dayCount },
+      });
+      assert.equal(res.status, 400, `${JSON.stringify(dayCount)}: ${res.text}`);
+      assert.equal(res.body.error, "validation_error");
+    }
+  });
+
+  it("makes a 12-day calendar whose Day 1 preview says 12", async () => {
+    const before = aiPrompts.length;
+    const res = await api("POST", "/calendars", {
+      cookie: owner,
+      body: { ...newCalendar, title: "Twelve days", dayCount: 12 },
+    });
+    assert.equal(res.status, 201, res.text);
+    assert.equal(res.body.dayCount, 12);
+    assert.equal(res.body.days.length, 12);
+    twelveId = res.body.id;
+    await waitForGeneration(twelveId);
+
+    const detail = await getCalendar(twelveId);
+    assert.equal(detail.generationStatus, "preview_ready");
+    assert.equal(detail.days.length, 12);
+    assert.equal(aiPrompts.length, before + 1);
+    assert.match(aiPrompts[aiPrompts.length - 1], /Day to generate: Day 1 of 12/);
+    assert.match(aiPrompts[aiPrompts.length - 1], /12-day learning advent calendar/);
+    assert.match(imagePrompts[imagePrompts.length - 1], /12-day advent calendar/);
+
+    const list = await api("GET", "/calendars", { cookie: owner });
+    assert.equal(list.body.find((c: Json) => c.id === twelveId).dayCount, 12);
+  });
+
+  it("keeps the same Day 1 and writes exactly 12 days when accepted", async () => {
+    const preview = day(await getCalendar(twelveId), 1);
+    const before = aiPrompts.length;
+    const res = await api("POST", `/calendars/${twelveId}/generate`, {
+      cookie: owner,
+    });
+    assert.equal(res.status, 202, res.text);
+    await waitForGeneration(twelveId);
+
+    const detail = await getCalendar(twelveId);
+    assert.equal(detail.generationStatus, "complete");
+    assert.deepEqual(day(detail, 1), preview, "the accepted Day 1 is kept");
+    assert.equal(detail.days.length, 12);
+    for (const d of detail.days) {
+      assert.equal(d.title, `Generated title for day ${d.dayNumber}`);
+    }
+    const written = aiPrompts.slice(before);
+    assert.equal(written.length, 11, "days 2-12 only");
+    assert.ok(written.every((p) => / of 12\b/.test(p)));
+    assert.ok(!written.some((p) => /Day to generate: Day (1[3-9]|2\d) /.test(p)));
+    // Progressive difficulty scales to 12 days.
+    const day9 = written.find((p) => p.includes("Day to generate: Day 9 of 12"))!;
+    assert.match(day9, /advanced step/);
+    const day4 = written.find((p) => p.includes("Day to generate: Day 4 of 12"))!;
+    assert.match(day4, /intermediate step/);
+  });
+
+  it("has no days past 12 to edit, generate or show", async () => {
+    const gen = await api("POST", `/calendars/${twelveId}/days/13/generate`, {
+      cookie: owner,
+      body: {},
+    });
+    assert.equal(gen.status, 404, gen.text);
+    assert.match(gen.body.message, /has 12 days/);
+    const patch = await api("PATCH", `/calendars/${twelveId}`, {
+      cookie: owner,
+      body: { days: [{ dayNumber: 13, title: "Extra" }] },
+    });
+    assert.equal(patch.status, 400, patch.text);
+    assert.match(patch.body.message, /has 12 days/);
+    const image = await fetch(`${baseUrl}/api/calendars/${twelveId}/days/13/image`, {
+      headers: { cookie: owner },
+    });
+    assert.equal(image.status, 404);
+  });
+
+  it("publishes once all 12 days are written and shares exactly 12", async () => {
+    const longAgo = new Date(Date.now() - 40 * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const published = await api("POST", `/calendars/${twelveId}/publish`, {
+      cookie: owner,
+      body: { startDate: longAgo, timeZone: "Asia/Tokyo" },
+    });
+    assert.equal(published.status, 200, published.text);
+    assert.equal(published.body.unlockedDays, 12, "never more than 12 open");
+    assert.equal(published.body.timeZone, "Asia/Tokyo");
+
+    const shared = await api("GET", `/shared/${published.body.shareToken}`);
+    assert.equal(shared.status, 200);
+    assert.equal(shared.body.dayCount, 12);
+    assert.equal(shared.body.days.length, 12);
+    assert.equal(shared.body.unlockedDays, 12);
+    assert.equal(shared.body.timeZone, "Asia/Tokyo");
+    assert.ok(shared.body.days.every((d: Json) => d.state === "open"));
+    const day13 = await fetch(
+      `${baseUrl}/api/shared/${published.body.shareToken}/days/13/image`,
+    );
+    assert.equal(day13.status, 404);
+  });
+
+  it("opens a 12-day calendar one day at a time in its time zone", async () => {
+    const res = await api("POST", "/calendars", {
+      cookie: owner,
+      body: { ...newCalendar, title: "Twelve, starting today", dayCount: 12 },
+    });
+    const id = res.body.id;
+    await waitForGeneration(id);
+    await api("POST", `/calendars/${id}/generate`, { cookie: owner });
+    await waitForGeneration(id);
+    const published = await api("POST", `/calendars/${id}/publish`, {
+      cookie: owner,
+      body: { startDate: todayUtc(), timeZone: "UTC" },
+    });
+    assert.equal(published.status, 200, published.text);
+    const shared = await api("GET", `/shared/${published.body.shareToken}`);
+    assert.equal(shared.body.unlockedDays, 1);
+    assert.equal(shared.body.days.filter((d: Json) => d.state === "open").length, 1);
+    assert.equal(shared.body.days.length, 12);
+  });
+
+  it("keeps calendars made before the length choice at 24 days", async () => {
+    // A row written the old way: no day_count column value.
+    const { rows } = await pglite.query<{ id: string }>(
+      `insert into calendars (owner_id, title, goal, type, theme)
+       values ($1, 'Legacy calendar', 'From before lengths', 'challenge', '{"name":"Pine & paper"}')
+       returning id`,
+      ["e2e-length-owner"],
+    );
+    const legacyId = rows[0].id;
+    for (let n = 1; n <= 24; n++) {
+      await pglite.query(
+        "insert into calendar_days (calendar_id, day_number) values ($1, $2)",
+        [legacyId, n],
+      );
+    }
+
+    const detail = await getCalendar(legacyId);
+    assert.equal(detail.dayCount, 24);
+    assert.equal(detail.days.length, 24);
+    assert.equal(detail.generationStatus, "complete", "old rows default to complete");
+
+    const publish = await api("POST", `/calendars/${legacyId}/publish`, {
+      cookie: owner,
+      body: { startDate: todayUtc(), timeZone: "UTC" },
+    });
+    assert.equal(publish.status, 400);
+    assert.match(publish.body.message, /Empty days: 1, 2, .* 24\./);
+
+    const gen = await api("POST", `/calendars/${legacyId}/generate`, {
+      cookie: owner,
+    });
+    assert.equal(gen.status, 202, gen.text);
+    await waitForGeneration(legacyId);
+    const done = await getCalendar(legacyId);
+    assert.equal(done.generationStatus, "complete");
+    assert.ok(done.days.every((d: Json) => d.title));
+    assert.equal(done.days.length, 24);
+  });
+
+  it("refuses a length outside 12 or 24 in the database too", async () => {
+    await assert.rejects(
+      pglite.query(
+        `insert into calendars (owner_id, title, goal, type, theme, day_count)
+         values ($1, 'Bad', 'Bad', 'challenge', '{"name":"x"}', 30)`,
+        ["e2e-length-owner"],
+      ),
+      /calendars_day_count_allowed/,
+    );
+  });
+});
+
+describe("all seven calendar types", () => {
+  let owner: string;
+
+  /** Fields each type's days must carry (see lib/dayContent.ts). */
+  const expected: Record<string, string[]> = {
+    art: ["artPrompt"],
+    build: ["referenceDescription"],
+    prompt: ["reflectionCue"],
+    recipe: ["ingredients", "steps"],
+    quiz: ["question", "answer"],
+    challenge: ["steps", "completionCue"],
+    mini_lesson: ["example"],
+  };
+
+  before(async () => {
+    owner = await signIn("e2e-types-owner");
+  });
+
+  for (const [type, fields] of Object.entries(expected)) {
+    it(`writes ${type} days with ${type} content, Day 1 first with an image`, async () => {
+      const imagesBefore = imagePrompts.length;
+      const res = await api("POST", "/calendars", {
+        cookie: owner,
+        body: {
+          ...newCalendar,
+          title: `A ${type} calendar`,
+          type,
+          ...(type === "art" ? { artMode: "coloring" } : {}),
+          dayCount: 12,
+        },
+      });
+      assert.equal(res.status, 201, res.text);
+      const id = res.body.id;
+      await waitForGeneration(id);
+
+      const preview = (await api("GET", `/calendars/${id}`, { cookie: owner })).body;
+      assert.equal(preview.generationStatus, "preview_ready", type);
+      const day1 = preview.days[0];
+      for (const field of fields) {
+        assert.ok(day1.content[field], `${type} Day 1 has ${field}`);
+      }
+      assert.ok(day1.imageKey, `${type} Day 1 preview has an image`);
+      assert.equal(imagePrompts.length, imagesBefore + 1);
+      const imagePrompt = imagePrompts[imagePrompts.length - 1];
+      if (type === "art") {
+        assert.match(imagePrompt, /Subject: Art scene for day 1/);
+        assert.match(imagePrompt, /coloring page/);
+      }
+      if (type === "build") {
+        assert.match(imagePrompt, /Subject: Build object for day 1/);
+        assert.match(imagePrompt, /reference picture/);
+      }
+
+      await api("POST", `/calendars/${id}/generate`, { cookie: owner });
+      await waitForGeneration(id);
+      const done = (await api("GET", `/calendars/${id}`, { cookie: owner })).body;
+      assert.equal(done.generationStatus, "complete", type);
+      assert.equal(done.days.length, 12);
+      for (const d of done.days) {
+        for (const field of fields) {
+          assert.ok(d.content[field], `${type} Day ${d.dayNumber} has ${field}`);
+        }
+      }
+      // Only the Day 1 preview gets a picture today (see the todo below).
+      assert.equal(imagePrompts.length, imagesBefore + 1);
+    });
+  }
+
+  // Known gap, not a pass: Art is image-first and Build image-only by design,
+  // but days after Day 1 have no image yet. The website labels these days.
+  it.todo("Art days after Day 1 get their image (image-first by design)");
+  it.todo("Build days after Day 1 get their reference image (image-only by design)");
+
+  it("never asks the AI for a day outside the calendar", () => {
+    // Regression: a worker once shifted an empty queue and asked for "Day undefined".
+    assert.ok(aiPrompts.length > 0);
+    assert.ok(!aiPrompts.some((p) => /Day undefined|Day NaN/.test(p)));
+  });
+
+  it("retries, then fails clearly, when the AI leaves out what the type needs", async () => {
+    // A recipe with no ingredients, every time.
+    setGenerationClient({
+      images: fakeAi.images,
+      chat: {
+        completions: {
+          async create() {
+            return {
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      title: "Oat bowl",
+                      body: "Warm oats.",
+                      content: { steps: ["Cook"] },
+                    }),
+                  },
+                },
+              ],
+            };
+          },
+        },
+      },
+    });
+    try {
+      const res = await api("POST", "/calendars", {
+        cookie: owner,
+        body: { ...newCalendar, title: "Incomplete recipes", type: "recipe", dayCount: 12 },
+      });
+      const id = res.body.id;
+      await waitForGeneration(id);
+      const detail = (await api("GET", `/calendars/${id}`, { cookie: owner })).body;
+      assert.equal(detail.generationStatus, "failed");
+      assert.match(detail.generationError, /left out ingredients for Day 1/);
+      assert.equal(detail.days[0].title, null, "nothing half-made is saved");
+    } finally {
+      setGenerationClient(fakeAi);
+    }
   });
 });

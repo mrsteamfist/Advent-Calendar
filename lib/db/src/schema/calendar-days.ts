@@ -31,6 +31,8 @@ export const calendarDaysTable = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.calendarId, table.dayNumber] }),
+    // 24 is the longest calendar; each calendar only has rows up to its
+    // own day_count.
     check(
       "calendar_days_day_number_range",
       sql`${table.dayNumber} between 1 and 24`,

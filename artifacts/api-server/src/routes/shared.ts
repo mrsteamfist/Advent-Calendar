@@ -73,7 +73,12 @@ router.get("/shared/:shareToken/days/:dayNumber/image", async (req, res) => {
   const open =
     calendar &&
     params.dayNumber <=
-      unlockedDayCount(calendar.startDate, calendar.timeZone, new Date());
+      unlockedDayCount(
+        calendar.startDate,
+        calendar.timeZone,
+        new Date(),
+        calendar.dayCount,
+      );
   const image = open
     ? await loadCurrentDayImage(calendar.id, params.dayNumber)
     : null;

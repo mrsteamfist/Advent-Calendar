@@ -15,6 +15,7 @@ const calendar = {
   dailyMinutes: null,
   progressiveDifficulty: false,
   theme: { name: "Pine & paper" },
+  dayCount: 24,
   generationStatus: "complete",
   generationError: null,
   generationHeartbeatAt: null,
@@ -103,5 +104,35 @@ describe("inPreviewStage", () => {
       ),
       false,
     );
+  });
+});
+
+describe("toShared for a 12-day calendar", () => {
+  const twelve = { ...calendar, dayCount: 12 };
+
+  it("lists exactly 12 days and never opens more", () => {
+    // Started long ago: everything is open, but only 12 days exist.
+    const shared = toShared(
+      { ...twelve, startDate: "2026-01-01" },
+      days.slice(0, 12),
+      new Date("2026-12-13T17:00:00Z"),
+    );
+    assert.equal(shared.dayCount, 12);
+    assert.equal(shared.days.length, 12);
+    assert.equal(shared.unlockedDays, 12);
+    assert.deepEqual(
+      shared.days.map((d) => d.dayNumber),
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    );
+  });
+
+  it("ignores stray rows beyond the calendar's length", () => {
+    const shared = toShared(
+      { ...twelve, startDate: "2026-01-01" },
+      days,
+      new Date("2026-12-13T17:00:00Z"),
+    );
+    assert.equal(shared.days.length, 12);
+    assert.ok(!JSON.stringify(shared).includes("Secret lesson 13"));
   });
 });

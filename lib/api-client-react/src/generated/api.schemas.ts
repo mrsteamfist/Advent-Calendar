@@ -97,6 +97,17 @@ export interface CurrentUser {
 }
 
 /**
+ * How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.
+ */
+export type CalendarLength = typeof CalendarLength[keyof typeof CalendarLength];
+
+
+export const CalendarLength = {
+  NUMBER_12: 12,
+  NUMBER_24: 24,
+} as const;
+
+/**
  * Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".
  */
 export type GenerationStatus = typeof GenerationStatus[keyof typeof GenerationStatus];
@@ -116,6 +127,7 @@ export interface CalendarSummary {
   goal: string;
   type: CalendarType;
   status: CalendarStatus;
+  dayCount: CalendarLength;
   generationStatus: GenerationStatus;
   /**
      * Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)
@@ -206,6 +218,7 @@ export interface CreateCalendarRequest {
      */
   dailyMinutes?: number;
   progressiveDifficulty?: boolean;
+  dayCount?: CalendarLength;
   theme: CalendarTheme;
 }
 
@@ -286,10 +299,14 @@ export interface SharedCalendar {
   title: string;
   goal: string;
   type: CalendarType;
+  artMode: ArtMode | null;
+  dayCount: CalendarLength;
   theme: CalendarTheme;
   startDate: string;
   timeZone: string;
+  /** Open days, never more than dayCount */
   unlockedDays: number;
+  /** One entry per day, dayCount long */
   days: SharedDay[];
 }
 

@@ -4,7 +4,20 @@
  */
 import { randomBytes } from "node:crypto";
 
-export const DAYS_PER_CALENDAR = 24;
+/** The calendar lengths a creator can choose. */
+export const CALENDAR_LENGTHS = [12, 24] as const;
+export type CalendarLength = (typeof CALENDAR_LENGTHS)[number];
+/** Used when no length is given, and for calendars made before the choice. */
+export const DEFAULT_DAY_COUNT: CalendarLength = 24;
+
+export function isCalendarLength(value: unknown): value is CalendarLength {
+  return (CALENDAR_LENGTHS as readonly unknown[]).includes(value);
+}
+
+/** Day numbers 1..dayCount. */
+export function dayNumbers(dayCount: number): number[] {
+  return Array.from({ length: dayCount }, (_, i) => i + 1);
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -129,19 +142,21 @@ function dateOnlyToUtcMs(date: string): number {
 /**
  * How many days are open: Day N opens at local midnight of
  * `startDate + (N - 1)` in the calendar's time zone. Same for every viewer.
- * Returns 0 before the start date or when no start date is set.
+ * Returns 0 before the start date or when no start date is set, and never
+ * more than the calendar's `dayCount`.
  */
 export function unlockedDayCount(
   startDate: string | null,
   timeZone: string,
   now: Date,
+  dayCount: number,
 ): number {
   if (!startDate) return 0;
   const today = localDate(now, timeZone);
   const elapsed = Math.round(
     (dateOnlyToUtcMs(today) - dateOnlyToUtcMs(startDate)) / DAY_MS,
   );
-  return Math.max(0, Math.min(DAYS_PER_CALENDAR, elapsed + 1));
+  return Math.max(0, Math.min(dayCount, elapsed + 1));
 }
 
 /** Unguessable, URL-safe share token (192 bits). */

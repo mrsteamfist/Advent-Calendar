@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { ArtMode } from './artMode';
+import type { CalendarLength } from './calendarLength';
 import type { CalendarTheme } from './calendarTheme';
 import type { CalendarType } from './calendarType';
 
@@ -30,5 +31,6 @@ export interface CreateCalendarRequest {
      */
   dailyMinutes?: number;
   progressiveDifficulty?: boolean;
+  dayCount?: CalendarLength;
   theme: CalendarTheme;
 }

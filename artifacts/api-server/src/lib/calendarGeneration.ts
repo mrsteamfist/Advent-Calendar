@@ -3,7 +3,8 @@
  *
  * 1. Preview (`previewing` -> `preview_ready`): Day 1's text and an
  *    illustration. The owner accepts it or asks for another.
- * 2. Full (`generating` -> `complete` | `failed`): every remaining empty day.
+ * 2. Full (`generating` -> `complete` | `failed`): every remaining empty day,
+ *    up to the calendar's saved `dayCount` (12 or 24).
  *    The accepted preview stays as Day 1.
  *
  * Runs in the background after the request that starts it. Progress lives in
@@ -34,7 +35,7 @@ import {
 } from "./generator";
 import { logger } from "./logger";
 import { moderateText } from "./moderation.ts";
-import { DAYS_PER_CALENDAR } from "./rules.ts";
+import { dayNumbers } from "./rules.ts";
 import { dayHasContent } from "./serialize";
 
 /** Days generated at once; small enough for the AI provider's rate limits. */
@@ -377,24 +378,25 @@ async function runGeneration(calendarId: string): Promise<void> {
   await heartbeat(calendarId);
 
   const days = await loadDays(calendarId);
-  const queue = Array.from({ length: DAYS_PER_CALENDAR }, (_, i) => i + 1).filter(
-    (n) => {
-      const day = days.find((d) => d.dayNumber === n);
-      return !day || !dayHasContent(day);
-    },
-  );
+  const queue = dayNumbers(calendar.dayCount).filter((n) => {
+    const day = days.find((d) => d.dayNumber === n);
+    return !day || !dayHasContent(day);
+  });
 
   const failures: { dayNumber: number; error: unknown }[] = [];
   let cancelled = false;
 
   const worker = async () => {
-    while (queue.length && !cancelled) {
+    while (!cancelled) {
+      // Take the day before any await: another worker may empty the queue
+      // in the meantime, and a stale length check would yield `undefined`.
+      const dayNumber = queue.shift();
+      if (dayNumber === undefined) return;
       // Stop if the calendar was deleted or published mid-run.
       if (!(await loadActive(calendarId, "generating"))) {
         cancelled = true;
         return;
       }
-      const dayNumber = queue.shift()!;
       try {
         const generated = await generateSafeDay(calendar, dayNumber);
         await saveDay(calendarId, "generating", dayNumber, generated);

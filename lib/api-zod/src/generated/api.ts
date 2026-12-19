@@ -35,6 +35,7 @@ export const GetMeResponse = zod.object({
 /**
  * @summary Calendars the user owns
  */
+export const listCalendarsResponseDayCountDefault = 24;
 export const listCalendarsResponseThemeNameMin = 1;
 export const listCalendarsResponseThemeNameMax = 80;
 
@@ -46,6 +47,7 @@ export const ListCalendarsResponseItem = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(listCalendarsResponseDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
   "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
   "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
@@ -77,6 +79,7 @@ export const createCalendarBodyTypeDetailMax = 200;
 export const createCalendarBodyDailyMinutesMin = 1;
 export const createCalendarBodyDailyMinutesMax = 240;
 
+export const createCalendarBodyDayCountDefault = 24;
 export const createCalendarBodyThemeNameMin = 1;
 export const createCalendarBodyThemeNameMax = 80;
 
@@ -90,6 +93,7 @@ export const CreateCalendarBody = zod.object({
   "artMode": zod.enum(['coloring', 'image']).optional(),
   "dailyMinutes": zod.int().min(createCalendarBodyDailyMinutesMin).max(createCalendarBodyDailyMinutesMax).optional(),
   "progressiveDifficulty": zod.boolean().optional(),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(createCalendarBodyDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
   "theme": zod.object({
   "name": zod.string().min(createCalendarBodyThemeNameMin).max(createCalendarBodyThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
@@ -97,6 +101,7 @@ export const CreateCalendarBody = zod.object({
 })
 })
 
+export const createCalendarResponseOneDayCountDefault = 24;
 export const createCalendarResponseOneThemeNameMin = 1;
 export const createCalendarResponseOneThemeNameMax = 80;
 
@@ -111,6 +116,7 @@ export const CreateCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(createCalendarResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
   "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
   "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
@@ -146,6 +152,7 @@ export const GetCalendarParams = zod.object({
   "calendarId": zod.uuid()
 })
 
+export const getCalendarResponseOneDayCountDefault = 24;
 export const getCalendarResponseOneThemeNameMin = 1;
 export const getCalendarResponseOneThemeNameMax = 80;
 
@@ -160,6 +167,7 @@ export const GetCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(getCalendarResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
   "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
   "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
@@ -240,6 +248,7 @@ export const UpdateCalendarBody = zod.object({
 })).max(updateCalendarBodyDaysMax).optional()
 })
 
+export const updateCalendarResponseOneDayCountDefault = 24;
 export const updateCalendarResponseOneThemeNameMin = 1;
 export const updateCalendarResponseOneThemeNameMax = 80;
 
@@ -254,6 +263,7 @@ export const UpdateCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(updateCalendarResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
   "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
   "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
@@ -300,6 +310,7 @@ export const PreviewCalendarParams = zod.object({
   "calendarId": zod.uuid()
 })
 
+export const previewCalendarResponseOneDayCountDefault = 24;
 export const previewCalendarResponseOneThemeNameMin = 1;
 export const previewCalendarResponseOneThemeNameMax = 80;
 
@@ -314,6 +325,7 @@ export const PreviewCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(previewCalendarResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
   "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
   "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
@@ -350,6 +362,7 @@ export const GenerateCalendarParams = zod.object({
   "calendarId": zod.uuid()
 })
 
+export const generateCalendarResponseOneDayCountDefault = 24;
 export const generateCalendarResponseOneThemeNameMin = 1;
 export const generateCalendarResponseOneThemeNameMax = 80;
 
@@ -364,6 +377,7 @@ export const GenerateCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(generateCalendarResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
   "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
   "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
@@ -413,6 +427,7 @@ export const GenerateCalendarDayBody = zod.object({
   "instructions": zod.string().max(generateCalendarDayBodyInstructionsMax).optional().describe('Optional extra guidance for generating this specific day.')
 })
 
+export const generateCalendarDayResponseOneDayCountDefault = 24;
 export const generateCalendarDayResponseOneThemeNameMin = 1;
 export const generateCalendarDayResponseOneThemeNameMax = 80;
 
@@ -427,6 +442,7 @@ export const GenerateCalendarDayResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(generateCalendarDayResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
   "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
   "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
@@ -470,6 +486,7 @@ export const PublishCalendarBody = zod.object({
   "timeZone": zod.string().describe('IANA time zone, e.g. America/New_York')
 })
 
+export const publishCalendarResponseOneDayCountDefault = 24;
 export const publishCalendarResponseOneThemeNameMin = 1;
 export const publishCalendarResponseOneThemeNameMax = 80;
 
@@ -484,6 +501,7 @@ export const PublishCalendarResponse = zod.object({
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(publishCalendarResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
   "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
   "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
@@ -553,6 +571,7 @@ export const GetSharedCalendarParams = zod.object({
   "shareToken": zod.coerce.string()
 })
 
+export const getSharedCalendarResponseDayCountDefault = 24;
 export const getSharedCalendarResponseThemeNameMin = 1;
 export const getSharedCalendarResponseThemeNameMax = 80;
 
@@ -562,6 +581,8 @@ export const GetSharedCalendarResponse = zod.object({
   "title": zod.string(),
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
+  "artMode": zod.union([zod.enum(['coloring', 'image']),zod.null()]),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(getSharedCalendarResponseDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
   "theme": zod.object({
   "name": zod.string().min(getSharedCalendarResponseThemeNameMin).max(getSharedCalendarResponseThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
@@ -569,7 +590,7 @@ export const GetSharedCalendarResponse = zod.object({
 }),
   "startDate": zod.string(),
   "timeZone": zod.string(),
-  "unlockedDays": zod.int(),
+  "unlockedDays": zod.int().describe('Open days, never more than dayCount'),
   "days": zod.array(zod.object({
   "dayNumber": zod.int(),
   "state": zod.enum(['open', 'locked']),
@@ -577,7 +598,7 @@ export const GetSharedCalendarResponse = zod.object({
   "body": zod.string().nullable(),
   "imageKey": zod.string().nullable(),
   "content": zod.record(zod.string(), zod.unknown()).nullable()
-}))
+})).describe('One entry per day, dayCount long')
 })
 
 

@@ -1,4 +1,5 @@
 import type { Calendar, CalendarDay } from "@workspace/db";
+import { describeMissingFields, missingContentFields } from "./dayContent.ts";
 
 /** Model served by Replit's OpenAI AI Integration; override with AI_GENERATION_MODEL. */
 export const GENERATION_MODEL =
@@ -99,7 +100,7 @@ function typeInstructions(calendar: Calendar): string {
       ].join(" ");
     case "prompt":
       return [
-        "Format: Thoughtful short reflection prompt.",
+        "Format: A thoughtful reflection prompt of a few words, shown over a subtle background. Keep `body` to one short sentence.",
         'Include `content` with: `{ "reflectionCue": "..." }`.',
       ].join(" ");
     case "art":
@@ -117,17 +118,27 @@ function typeInstructions(calendar: Calendar): string {
   }
 }
 
-function difficultyGuidance(dayNumber: number, progressive: boolean): string {
+/**
+ * Difficulty band for a day. Bands scale with the calendar's length: the
+ * first quarter is beginner, up to two thirds intermediate, the rest advanced
+ * (for 24 days: 1-6, 7-16, 17-24; for 12 days: 1-3, 4-8, 9-12).
+ */
+export function difficultyGuidance(
+  dayNumber: number,
+  dayCount: number,
+  progressive: boolean,
+): string {
   if (!progressive) {
     return "Keep the difficulty approachable and steady.";
   }
-  if (dayNumber <= 6) {
-    return `Progressive difficulty is enabled: Day ${dayNumber} of 24 should be an easy, welcoming beginner step.`;
+  const where = `Day ${dayNumber} of ${dayCount}`;
+  if (dayNumber * 4 <= dayCount) {
+    return `Progressive difficulty is enabled: ${where} should be an easy, welcoming beginner step.`;
   }
-  if (dayNumber <= 16) {
-    return `Progressive difficulty is enabled: Day ${dayNumber} of 24 should be an intermediate step that builds on earlier familiarity.`;
+  if (dayNumber * 3 <= dayCount * 2) {
+    return `Progressive difficulty is enabled: ${where} should be an intermediate step that builds on earlier familiarity.`;
   }
-  return `Progressive difficulty is enabled: Day ${dayNumber} of 24 should be a more involved, rewarding advanced step.`;
+  return `Progressive difficulty is enabled: ${where} should be a more involved, rewarding advanced step.`;
 }
 
 function asString(value: unknown): string {
@@ -181,7 +192,7 @@ export async function generateCalendarDayContent(params: {
     .map((d) => `Day ${d.dayNumber}: ${d.title!.trim()}`);
 
   const systemPrompt = [
-    "You create warm, practical, strictly family-friendly (SFW) daily entries for a 24-day learning advent calendar called Day by Day.",
+    `You create warm, practical, strictly family-friendly (SFW) daily entries for a ${calendar.dayCount}-day learning advent calendar called Day by Day.`,
     "Never include NSFW, sexually explicit, hateful, abusive, profane, or dangerous content.",
     "Respond ONLY with a valid JSON object matching this shape:",
     '{ "title": string (max 120 chars), "body": string (2-4 concise, engaging sentences), "content": object }.',
@@ -194,9 +205,9 @@ export async function generateCalendarDayContent(params: {
     calendar.typeDetail ? `Type detail: ${calendar.typeDetail}` : null,
     calendar.dailyMinutes ? `Target time: ${calendar.dailyMinutes} minutes` : null,
     `Theme vibe: ${calendar.theme.name}`,
-    `Day to generate: Day ${dayNumber} of 24`,
+    `Day to generate: Day ${dayNumber} of ${calendar.dayCount}`,
     typeInstructions(calendar),
-    difficultyGuidance(dayNumber, calendar.progressiveDifficulty),
+    difficultyGuidance(dayNumber, calendar.dayCount, calendar.progressiveDifficulty),
     otherTitles.length > 0
       ? `Already written days (make Day ${dayNumber} distinct): ${otherTitles.join("; ")}`
       : null,
@@ -232,6 +243,12 @@ export async function generateCalendarDayContent(params: {
         "The AI model returned an incomplete day entry. Please try again.",
       );
     }
+    const missing = missingContentFields(calendar.type, content);
+    if (missing.length) {
+      throw new GenerationError(
+        `The AI model left out ${describeMissingFields(missing)} for Day ${dayNumber}. Please try again.`,
+      );
+    }
 
     return { title, body, content };
   } catch (error) {
@@ -247,18 +264,28 @@ export type GeneratedImage = { mimeType: string; dataBase64: string };
 
 /** Text prompt for a day's illustration. Pure, so it can be unit-tested. */
 export function buildDayImagePrompt(
-  calendar: Pick<Calendar, "title" | "goal" | "type" | "artMode" | "theme">,
+  calendar: Pick<
+    Calendar,
+    "title" | "goal" | "type" | "artMode" | "theme" | "dayCount"
+  >,
   day: GeneratedDayPayload,
 ): string {
-  const artPrompt =
-    typeof day.content["artPrompt"] === "string" ? day.content["artPrompt"] : null;
-  const subject = artPrompt || `${day.title}. ${day.body}`;
+  const text = (key: string) =>
+    typeof day.content[key] === "string" ? (day.content[key] as string) : null;
+  // Art draws its art description; Build shows the object to make.
+  const subject =
+    (calendar.type === "art" && text("artPrompt")) ||
+    (calendar.type === "build" && text("referenceDescription")) ||
+    text("artPrompt") ||
+    `${day.title}. ${day.body}`;
   const style =
     calendar.type === "art" && calendar.artMode === "coloring"
       ? "Black-and-white line art coloring page with clean, open outlines and no shading."
-      : "Warm, cozy, hand-drawn storybook illustration with soft paper texture.";
+      : calendar.type === "build"
+        ? "Clear reference picture of the finished object on a plain background, showing its shape and parts."
+        : "Warm, cozy, hand-drawn storybook illustration with soft paper texture.";
   return [
-    `An illustration for Day 1 of a 24-day advent calendar called "${calendar.title}" (goal: ${calendar.goal}).`,
+    `An illustration for Day 1 of a ${calendar.dayCount}-day advent calendar called "${calendar.title}" (goal: ${calendar.goal}).`,
     `Subject: ${subject}`,
     `Style: ${style} Mood inspired by the "${calendar.theme.name}" theme.`,
     "Strictly family-friendly. No text, letters, numbers, logos or watermarks.",

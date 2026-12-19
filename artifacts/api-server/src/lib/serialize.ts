@@ -1,5 +1,5 @@
 import type { Calendar, CalendarDay } from "@workspace/db";
-import { DAYS_PER_CALENDAR, unlockedDayCount } from "./rules.ts";
+import { dayNumbers, unlockedDayCount } from "./rules.ts";
 
 export function toSummary(c: Calendar, now: Date) {
   return {
@@ -8,6 +8,7 @@ export function toSummary(c: Calendar, now: Date) {
     goal: c.goal,
     type: c.type,
     status: c.status,
+    dayCount: c.dayCount,
     generationStatus: c.generationStatus,
     generationError: c.generationError,
     theme: c.theme,
@@ -16,7 +17,7 @@ export function toSummary(c: Calendar, now: Date) {
     shareToken: c.shareToken,
     unlockedDays:
       c.status === "published"
-        ? unlockedDayCount(c.startDate, c.timeZone, now)
+        ? unlockedDayCount(c.startDate, c.timeZone, now, c.dayCount)
         : 0,
     createdAt: c.createdAt,
   };
@@ -52,18 +53,19 @@ export function toShared(
   days: CalendarDay[],
   now: Date,
 ) {
-  const unlocked = unlockedDayCount(c.startDate, c.timeZone, now);
+  const unlocked = unlockedDayCount(c.startDate, c.timeZone, now, c.dayCount);
   const byNumber = new Map(days.map((d) => [d.dayNumber, d]));
   return {
     title: c.title,
     goal: c.goal,
     type: c.type,
+    artMode: c.artMode,
+    dayCount: c.dayCount,
     theme: c.theme,
     startDate: c.startDate,
     timeZone: c.timeZone,
     unlockedDays: unlocked,
-    days: Array.from({ length: DAYS_PER_CALENDAR }, (_, i) => {
-      const dayNumber = i + 1;
+    days: dayNumbers(c.dayCount).map((dayNumber) => {
       const d = byNumber.get(dayNumber);
       const open = dayNumber <= unlocked;
       return {
