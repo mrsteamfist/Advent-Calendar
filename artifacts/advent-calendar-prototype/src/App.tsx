@@ -6,6 +6,7 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
+import { calendarTypeLabel, INSPIRE_DESCRIPTION } from '@/lib/calendarTypes';
 import { sponsorDisplay, type SponsorData } from '@/lib/sponsor';
 import { calendarProgress, dayView, needsEveryPicture, type DayInput, type DayView } from '@/lib/dayView';
 import './app.css';
@@ -123,7 +124,7 @@ type CalendarDraft = {
   title: string; goal: string; type: ActivityKind; typeDetail: string; artMode: 'coloring' | 'image';
   progressiveDifficulty: boolean; theme: string; dayCount: CalendarLength;
 };
-type ActivityKind = 'Art' | 'Build' | 'Prompt' | 'Recipe' | 'Quiz' | 'Challenge' | 'Mini-lesson';
+type ActivityKind = 'Art' | 'Build' | 'Inspire' | 'Recipe' | 'Quiz' | 'Challenge' | 'Mini-lesson';
 
 const tutorialCalendarId = 'advent-calendar-creator';
 const days: TutorialDay[] = [
@@ -145,7 +146,7 @@ const lessons: Record<number, { title: string; body: string; prompt: string }> =
 const apiCalendarTypes: Record<ActivityKind, ApiCalendarType> = {
   Art: 'art',
   Build: 'build',
-  Prompt: 'prompt',
+  Inspire: 'prompt', // shown as "Inspire"; the stored type stays `prompt`
   Recipe: 'recipe',
   Quiz: 'quiz',
   Challenge: 'challenge',
@@ -171,12 +172,6 @@ function getErrorMessage(error: unknown, fallback: string): string {
     if (typeof data?.message === 'string') return data.message;
   }
   return fallback;
-}
-
-function calendarTypeLabel(type: ApiCalendarType): string {
-  return type === 'mini_lesson'
-    ? 'Mini-lesson'
-    : type.charAt(0).toUpperCase() + type.slice(1);
 }
 
 function hasDayContent(day: ApiCalendarDetail['days'][number]): boolean {
@@ -987,7 +982,7 @@ function SharedDayEntry() {
 const typeConfig: Record<ActivityKind, { detailLabel: string; detail: string; format: string; description: string }> = {
   Art: { detailLabel: 'What should the art show?', detail: 'A winter woodland scene', format: 'IMAGE-FIRST ENTRY', description: 'Choose a coloring page or a finished standalone image. A title is optional.' },
   Build: { detailLabel: 'What should the build images inspire?', detail: 'Small winter-inspired objects someone could make', format: 'IMAGE-ONLY BUILD REFERENCE', description: 'Each day shows an image reference. The app does not create a 3D model or STL file.' },
-  Prompt: { detailLabel: 'What should each day’s prompt invite?', detail: 'Notice one small thing that made today better', format: 'SHORT TEXT + SOFT BACKGROUND', description: 'A few thoughtful words over a subtle, low-contrast background.' },
+  Inspire: { detailLabel: 'What should each day’s thought or question be about?', detail: 'Notice one small thing that made today better', format: 'SHORT THOUGHT OR QUESTION', description: INSPIRE_DESCRIPTION },
   Recipe: { detailLabel: 'What kind of recipes should appear?', detail: 'Easy, cozy winter breakfasts', format: 'IMAGE + RECIPE', description: 'Pair an image with ingredients and steps; some days may be text-only.' },
   Quiz: { detailLabel: 'What should the quiz cover?', detail: 'Everyday nature and winter traditions', format: 'QUESTION + ANSWER REVEAL', description: 'A question appears first, followed by a fixed answer and explanation.' },
   Challenge: { detailLabel: 'What should each day ask someone to try?', detail: 'Small creative exercises that fit into a few minutes', format: 'TASK + COMPLETION CUE', description: 'A concrete action with a few clear steps or constraints.' },

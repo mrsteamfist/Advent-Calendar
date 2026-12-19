@@ -72,7 +72,8 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 - Build entries contain only a reference image for making an object, such as a
   3D-printable design. The creator makes the model separately; the app does not
   generate a 3D model or STL file.
-- Prompt entries use a few words over a subtle background.
+- Inspire entries are a short thought or question to reflect on each day,
+  shown over a subtle background.
 - Recipe entries usually combine an image with ingredients and steps, but can
   be text-only when appropriate.
 - The day grid adapts to the screen: 24 days use 6×4 or 4×6, and 12 days use
@@ -176,7 +177,7 @@ These formats are included in the prototype's calendar-type dropdown:
 all seven formats).** Art days get a generated coloring page (or standalone
 image) and Build days a reference picture, for every day of 12- and 24-day
 calendars. The approved Day 1 preview picture is kept as Day 1. Text-first
-types (Prompt, Recipe, Quiz, Challenge, Mini-lesson) keep a Day 1 preview
+types (Inspire, Recipe, Quiz, Challenge, Mini-lesson) keep a Day 1 preview
 picture only; no other pictures are made for them.
 
 - Pictures follow the writing, at most two at a time, and progress shows
@@ -195,7 +196,10 @@ Each type's required content is checked on the server before a day is saved
 or a completion cue; mini-lesson: an example; art: an art description; build:
 a build description; prompt: its short text). AI output missing them is
 retried, never saved half-made.
-- **Prompt:** A short prompt shown over a subtle background.
+- **Inspire:** A short thought or question to reflect on each day, shown
+  over a subtle background. (Renamed from "Prompt" on 2026-12-19; the
+  stored type and API value are still `prompt`, so existing calendars are
+  unchanged and simply display as Inspire.)
 - **Recipe:** An image with recipe text, ingredients, and steps; a text-only
   entry is also valid.
 - **Quiz:** A question followed by a fixed answer and brief explanation.

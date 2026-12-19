@@ -11,7 +11,8 @@ export type DayType = 'art' | 'build' | 'prompt' | 'recipe' | 'quiz' | 'challeng
 /**
  * image-first: picture, then optional title and art direction (Art).
  * image-only: the reference picture is the entry; text is a caption (Build).
- * prompt: a few words, shown large over a subtle background (Prompt).
+ * prompt: a few words, shown large over a subtle background (the Inspire
+ *   type, stored as `prompt`).
  * standard: title, text and type-specific details (everything else).
  */
 export type DayLayout = 'image-first' | 'image-only' | 'prompt' | 'standard';
