@@ -18,6 +18,19 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
+ * Only providers whose secrets are set are listed. Each provider has its own accounts; accounts are never linked by email.
+ * @summary Sign-in options that are configured (Replit first)
+ */
+export const GetAuthProvidersResponse = zod.object({
+  "providers": zod.array(zod.object({
+  "id": zod.enum(['replit', 'google', 'apple']),
+  "label": zod.string(),
+  "loginUrl": zod.string().describe('Start sign-in here; append returnTo=<same-site path>')
+}))
+})
+
+
+/**
  * @summary Current user, plan and generation eligibility
  */
 export const GetMeResponse = zod.object({

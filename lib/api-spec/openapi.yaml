@@ -31,6 +31,22 @@ paths:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
 
+  /auth/providers:
+    get:
+      operationId: getAuthProviders
+      tags: [auth]
+      summary: Sign-in options that are configured (Replit first)
+      description: >
+        Only providers whose secrets are set are listed. Each provider has
+        its own accounts; accounts are never linked by email.
+      responses:
+        "200":
+          description: Configured sign-in options
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthProviders"
+
   /me:
     get:
       operationId: getMe
@@ -451,6 +467,28 @@ components:
           type: [string, "null"]
           format: date-time
       required: [id, displayName, email, profileImageUrl, plan, canCreateCalendar, createBlockedReason, nextEligibleGenerationAt]
+
+    AuthProvider:
+      type: object
+      properties:
+        id:
+          type: string
+          enum: [replit, google, apple]
+        label:
+          type: string
+        loginUrl:
+          type: string
+          description: Start sign-in here; append returnTo=<same-site path>
+      required: [id, label, loginUrl]
+
+    AuthProviders:
+      type: object
+      properties:
+        providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuthProvider"
+      required: [providers]
 
     CalendarLength:
       type: integer

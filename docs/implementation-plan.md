@@ -119,6 +119,11 @@ Status labels used below:
   to write Day 1 (`canReplaceDay1`). After acceptance, a failed run is
   recovered with "Finish the calendar", which only fills missing text and
   pictures.
+- **Sign-in providers (2026-12-19).** Google and Sign in with Apple join
+  Replit, each shown only when configured. Separate accounts per provider,
+  no email linking. Setup, secrets and callbacks: section 2.4.1. Tests:
+  `artifacts/api-server/src/auth.e2e.test.ts` (mock OpenID provider, no
+  network).
 - **Future (not implemented):** caching similar generated content. See the
   product design's "Future design note"; it waits on Christopher's approval.
 - **Later phases:** AI images and object storage, theme thumbnails, saved
@@ -204,6 +209,70 @@ changes often. The relevant Replit docs are linked at the end of this section.
 Replit Auth uses `REPL_ID`, which Replit provides, as its client id. No
 client secret is needed (public client with PKCE). Without `REPL_ID`,
 `/api/login` returns 503.
+
+### 2.4.1 Sign-in providers: Replit, Google, Sign in with Apple
+
+Replit stays first-class and unchanged (`/api/login`, `/api/callback`,
+`/api/logout`; user ids are the Replit subject, so existing users, sessions
+and calendar ownership carry over). Google and Apple are optional: each
+appears on the sign-in page only when **all** of its secrets are set
+(`GET /api/auth/providers`). Code: `artifacts/api-server/src/lib/oauthProviders.ts`.
+
+**Accounts are separate per provider.** Google users are `google:<sub>`,
+Apple users `apple:<sub>`. There is no linking, and never by email (Apple's
+private relay addresses included): the same person signing in with Replit
+and with Google has two accounts with separate calendars. The sign-in page
+says "Each sign-in option keeps its own calendars." Linking would need a new,
+explicit flow in which the user proves both accounts while signed in; none
+exists.
+
+Security: Google uses the authorization code flow with PKCE (S256), state
+and nonce. Apple uses state and nonce with a five-minute ES256 client secret
+and `form_post`; its state/nonce ride in a signed, HttpOnly, Secure,
+SameSite=None cookie (`dbd.apple_tx`, path `/api/auth/apple`, ten minutes,
+single use) because Apple's callback is a cross-site POST that doesn't carry
+the Lax session cookie. ID tokens are verified by `openid-client` (issuer,
+audience, signature via the provider's JWKS, expiry, nonce). Sessions are
+regenerated on sign-in. Plain-http issuers are refused except on loopback
+(tests).
+
+**Secrets.** Set them in Replit for the workspace (development) and again
+in the deployment's secrets (production). Never commit them or paste them
+into chat.
+
+| Secret | Value | Where it comes from |
+| --- | --- | --- |
+| `GOOGLE_OAUTH_CLIENT_ID` | OAuth client ID | Google Cloud Console, APIs & Services, Credentials, "OAuth client ID", type **Web application** |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | Its client secret | Same client |
+| `APPLE_SIGNIN_SERVICES_ID` | The **Services ID** identifier (e.g. `com.yourco.daybyday.web`), not the App ID | Apple Developer, Identifiers, Services IDs |
+| `APPLE_SIGNIN_TEAM_ID` | 10-character Team ID | Apple Developer, Membership |
+| `APPLE_SIGNIN_KEY_ID` | Key ID of the Sign in with Apple key | Apple Developer, Keys |
+| `APPLE_SIGNIN_PRIVATE_KEY` | Full contents of the downloaded `.p8` (PEM). Multi-line, or one line with `\n` | Downloaded once when the key is created |
+
+Don't set `GOOGLE_ISSUER_URL` or `APPLE_ISSUER_URL` in Replit; they exist
+only so tests can point at a mock provider.
+
+**Callback URLs.** Register one per domain; dev and production differ.
+`<domain>` is the host the app is served from, e.g. the `*.replit.dev`
+workspace URL and the published domain.
+
+- Google: under **Authorized redirect URIs**, add
+  `https://<domain>/api/auth/google/callback` for each domain. No
+  JavaScript origins are needed (server-side flow). On the OAuth consent
+  screen, use scopes `openid`, `email` and `profile`. While the app is in
+  "Testing", only listed test users can sign in.
+- Apple: on the Services ID, enable Sign in with Apple, choose the primary
+  App ID, then add each domain (no scheme) under **Domains and Subdomains**
+  and `https://<domain>/api/auth/apple/callback` under **Return URLs**.
+  Apple requires https and won't accept localhost. The key needs "Sign in
+  with Apple" enabled for that App ID.
+
+**Owner actions (not done by us).** Create or choose the Google Cloud
+project and OAuth client. Have an Apple Developer Program membership (paid,
+the owner's account) and create the App ID, Services ID and key. Add the
+secrets in Replit for dev and for the deployment, register both callback
+domains, and restart the API server. Nothing was provisioned or purchased
+under our account.
 
 ### 2.5 Object storage for images
 

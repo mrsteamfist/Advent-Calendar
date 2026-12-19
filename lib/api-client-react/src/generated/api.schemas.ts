@@ -96,6 +96,26 @@ export interface CurrentUser {
   nextEligibleGenerationAt: string | null;
 }
 
+export type AuthProviderId = typeof AuthProviderId[keyof typeof AuthProviderId];
+
+
+export const AuthProviderId = {
+  replit: 'replit',
+  google: 'google',
+  apple: 'apple',
+} as const;
+
+export interface AuthProvider {
+  id: AuthProviderId;
+  label: string;
+  /** Start sign-in here; append returnTo=<same-site path> */
+  loginUrl: string;
+}
+
+export interface AuthProviders {
+  providers: AuthProvider[];
+}
+
 /**
  * How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.
  */

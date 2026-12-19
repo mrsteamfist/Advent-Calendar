@@ -7,7 +7,17 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 declare module "express-session" {
   interface SessionData {
     userId?: string;
+    /** How this session signed in. Missing on older (Replit) sessions. */
+    authProvider?: "replit" | "google" | "apple";
     oidc?: { codeVerifier: string; state: string; returnTo: string };
+    /** Pending Google sign-in (Apple's lives in a signed cookie instead). */
+    oauth?: {
+      provider: "google" | "apple";
+      state: string;
+      nonce: string;
+      codeVerifier?: string;
+      returnTo: string;
+    };
   }
 }
 

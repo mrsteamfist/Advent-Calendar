@@ -358,3 +358,10 @@ button.day-tile { cursor:pointer; }
   *, *::before, *::after { transition:none!important;animation:none!important;scroll-behavior:auto!important; }
   .day-tile.available:hover,.day-tile.complete:hover,.day-tile.empty:not(:disabled):hover { transform:none; }
 }
+
+/* Sign-in options (only configured providers are listed). */
+.signin-options { display:grid;gap:10px;margin-top:6px; }
+.signin-options .btn { width:100%; }
+.signin-outline { background:#fffdf8!important;color:var(--deep)!important;border:1px solid var(--line)!important; }
+.signin-apple { background:#000!important;color:#fff!important; }
+.signin-note { margin-top:4px;text-align:left; }

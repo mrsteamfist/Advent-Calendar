@@ -30,6 +30,12 @@ and publishes it, anyone with the share link can view the same fixed calendar.
   the 25-day interval ends or wants to keep their current calendar while
   creating another.
 - Users may create multiple accounts. The product will not try to prevent this.
+- **Sign-in options (2026-12-19):** Replit, Google, and Sign in with Apple
+  (for iOS users). Only configured options are shown. Each option is its own
+  account: signing in with Google and with Replit gives two accounts with
+  separate calendars. Accounts are never merged by matching email, including
+  Apple's private relay addresses. A future account-linking feature would
+  need an explicit flow where the user proves both accounts.
 - **Current build:** calendar-count limits are **off for testing**
   (2026-12-18). The intended launch rule is one calendar per user at a time,
   with no creation interval (`ONE_CALENDAR_PLAN_LIMITS`); turn it back on

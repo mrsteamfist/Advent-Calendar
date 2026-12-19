@@ -4,6 +4,7 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
+import { signInButtons } from '@/lib/signIn';
 import { calendarProgress, dayView, needsEveryPicture, type DayInput, type DayView } from '@/lib/dayView';
 import './app.css';
 import {
@@ -18,6 +19,7 @@ import {
   useDeleteCalendar,
   useGenerateCalendar,
   usePreviewCalendar,
+  useGetAuthProviders,
   useGetCalendar,
   useGetMe,
   useGetSharedCalendar,
@@ -36,6 +38,7 @@ import {
   Switch,
   useParams,
   useLocation,
+  useSearch,
   Router as WouterRouter,
 } from 'wouter';
 
@@ -83,8 +86,25 @@ const apiCalendarTypes: Record<ActivityKind, ApiCalendarType> = {
   'Mini-lesson': 'mini_lesson',
 };
 
+/** The sign-in page, which lists every configured provider. */
 function signInHref(returnTo: string) {
-  return `/api/login?returnTo=${encodeURIComponent(returnTo)}`;
+  return `/?returnTo=${encodeURIComponent(returnTo)}`;
+}
+
+/** One button per configured sign-in provider (Replit first). */
+function SignInOptions({ returnTo }: { returnTo: string }) {
+  const providers = useGetAuthProviders({ query: { retry: false, staleTime: 60_000 } });
+  if (providers.isLoading) return <p className="small-muted" role="status">Loading sign-in options…</p>;
+  const buttons = signInButtons(providers.data?.providers ?? [], returnTo);
+  if (!buttons.length) {
+    return <p className="form-error" role="alert">{providers.isError ? 'Sign-in options couldn’t load. Refresh to try again.' : 'Sign-in isn’t set up here yet.'}</p>;
+  }
+  return <div className="signin-options">
+    {buttons.map((button) => <a key={button.id} className={`btn signin-submit signin-${button.variant}`} href={button.href} data-testid={`button-sign-in-${button.id}`}>
+      {button.text} <ArrowRight size={16} aria-hidden="true" />
+    </a>)}
+    {buttons.length > 1 && <p className="small-muted signin-note">Each sign-in option keeps its own calendars. Use the same one each time.</p>}
+  </div>;
 }
 
 function getErrorStatus(error: unknown): number | undefined {
@@ -145,8 +165,8 @@ function SignInRequired({ returnTo }: { returnTo: string }) {
     <section className="empty-state">
       <p className="eyebrow">Your calendars are private</p>
       <h1 className="display" style={{ fontSize: 34 }}>Sign in to continue.</h1>
-      <p className="body-copy">Use your Replit account to open this page and manage your calendars.</p>
-      <a className="btn" href={signInHref(returnTo)} data-testid="link-sign-in-required">Sign in with Replit <ArrowRight size={15} /></a>
+      <p className="body-copy">Sign in to open this page and manage your calendars.</p>
+      <SignInOptions returnTo={returnTo} />
     </section>
   </main>;
 }
@@ -172,6 +192,10 @@ function Shell({ children, active, user }: { children: ReactNode; active?: 'dash
 
 function SignIn() {
   const [, setLocation] = useLocation();
+  const search = useSearch();
+  const query = new URLSearchParams(search);
+  const returnTo = query.get('returnTo') ?? '/dashboard';
+  const signInFailed = query.get('signin') === 'failed';
   const account = useGetMe({ query: { retry: false, refetchOnWindowFocus: false } });
   useEffect(() => {
     if (account.data) setLocation('/dashboard');
@@ -181,7 +205,7 @@ function SignIn() {
       <Link className="brand" href="/" data-testid="link-brand">
         <span className="brand-mark" aria-hidden="true">24</span><span className="brand-name">Day by Day</span>
       </Link>
-      <a className="nav" href={signInHref('/dashboard')} data-testid="link-sign-in-top">Sign in <ArrowRight size={14} /></a>
+      <a className="nav" href="#signin-options" data-testid="link-sign-in-top">Sign in <ArrowRight size={14} aria-hidden="true" /></a>
     </header>
     <main className="page signin">
       <section className="signin-art">
@@ -198,16 +222,14 @@ function SignIn() {
         </div>
         <div className="signin-footer"><span className="initials">M</span><span>Made for curious minds and slow mornings</span></div>
       </section>
-      <section className="signin-form">
-        <span className="demo-note"><ShieldCheck size={13} /> REPLIT ACCOUNT</span>
+      <section className="signin-form" id="signin-options">
+        <span className="demo-note"><ShieldCheck size={13} aria-hidden="true" /> SIGN IN</span>
         <h2>Your next day<br />is waiting.</h2>
-        <p className="body-copy">Sign in with Replit to create and share calendars. Day by Day never asks for your Replit password.</p>
+        <p className="body-copy">Sign in to create and share calendars. Day by Day never sees your password; your sign-in provider handles it.</p>
+        {signInFailed && <p className="form-error" role="alert">Sign-in didn’t finish. Please try again.</p>}
         {account.isLoading && <p className="small-muted" role="status">Checking your sign-in…</p>}
         {account.isError && getErrorStatus(account.error) !== 401 && <p className="form-error" role="alert">{getErrorMessage(account.error, 'Sign-in is temporarily unavailable. Try again in a moment.')}</p>}
-        <a className="btn signin-submit" href={signInHref('/dashboard')} data-testid="button-replit-sign-in">
-          Sign in with Replit <ArrowRight size={16} />
-        </a>
-        <p className="small-muted" style={{ marginTop: 15 }}>Your account identity is stored securely by the app backend.</p>
+        <SignInOptions returnTo={returnTo} />
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 34, color: '#92978b', fontSize: 10 }}>
           <span style={{ height: 1, background: '#e4dccd', flex: 1 }} />One small step at a time<span style={{ height: 1, background: '#e4dccd', flex: 1 }} />
         </div>
