@@ -248,6 +248,49 @@ separate calendar types.
 - See [implementation-plan.md](./implementation-plan.md) for the Replit
   database setup, proposed schema, API surface and build phases.
 
+## Sponsor slot (built, off by default)
+
+Added 2026-12-19. **No ad network is chosen and nothing is monetized.**
+This is a placeholder for a first-party sponsor message.
+
+- **Where:** one clearly labeled slot ("Sponsored", or "Sponsor preview")
+  at the bottom of the public shared-calendar overview, below the calendar
+  and the share controls. Never in navigation, the day grid, day pages,
+  sign-in, or the creator's own pages. It reflows to the page width.
+- **Off by default.** With `SPONSOR_SLOT` unset or `off`, the share
+  response has `sponsor: null` and nothing renders: no extra request,
+  script, image, cookie or tracking.
+- **Preview:** `SPONSOR_SLOT=preview` shows a sample message marked "not a
+  real sponsor", with no link, to check the layout.
+- **On:** `SPONSOR_SLOT=on` with `SPONSOR_TEXT` (up to 140 characters) and
+  an optional `SPONSOR_URL` (https only; others are dropped). The link
+  opens in a new tab with `rel="sponsored noopener noreferrer"`. It is
+  text only, so no request is made until someone clicks.
+
+**Where a future provider would plug in.** The server decides what to show
+(`artifacts/api-server/src/lib/sponsor.ts`, `sponsorFromEnv`); the page only
+renders what it is given (`SponsorSlot` in `App.tsx` plus `src/lib/sponsor.ts`).
+A provider would replace the server's choice with an adapter, so the page
+keeps rendering plain data, or, if a provider requires its own script, add
+it inside `SponsorSlot` behind a consent check, with the Content Security
+Policy widened only for that provider. Nothing of the kind exists today.
+
+**Review required before any third-party ads or measurement.**
+- **Children.** Calendars are family-friendly and likely viewed by
+  children. Get legal review for COPPA (US), GDPR/UK GDPR and the UK
+  Age-Appropriate Design Code before any personalized or behavioral ads,
+  cookies or identifiers. Use only contextual, non-tracking ads, and mark
+  traffic as child-directed where a network supports it.
+- **Consent.** A consent prompt is needed before any non-essential
+  cookie, identifier or third-party script (ePrivacy/GDPR), and choices
+  must be honored per viewer. Share links are public and viewers aren't
+  signed in.
+- **Content.** Sponsors must pass the same family-friendly rules as
+  calendars, the message must stay labeled, and it must never look like a
+  calendar day.
+- **Data.** No viewer data, share tokens or calendar content may go to an
+  ad provider. Update the privacy policy before turning anything on.
+
 ## Future design note: caching similar generated content
 
 > **FUTURE — NOT IMPLEMENTED. Do not build until Christopher approves the

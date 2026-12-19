@@ -365,3 +365,10 @@ button.day-tile { cursor:pointer; }
 .signin-outline { background:#fffdf8!important;color:var(--deep)!important;border:1px solid var(--line)!important; }
 .signin-apple { background:#000!important;color:#fff!important; }
 .signin-note { margin-top:4px;text-align:left; }
+
+/* Optional first-party sponsor slot (shared overview only; off by default). */
+.sponsor-slot { margin:22px 0 6px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#fffdf8;max-width:640px; }
+.sponsor-slot.preview { border-style:dashed; }
+.sponsor-label { display:inline-block;margin-bottom:4px;color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase; }
+.sponsor-text { margin:0;color:var(--deep);font-size:13px;line-height:1.45;overflow-wrap:anywhere; }
+.sponsor-text a { color:var(--green);text-decoration:underline; }

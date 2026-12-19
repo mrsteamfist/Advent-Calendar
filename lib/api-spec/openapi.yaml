@@ -490,6 +490,23 @@ components:
             $ref: "#/components/schemas/AuthProvider"
       required: [providers]
 
+    Sponsor:
+      type: object
+      properties:
+        label:
+          type: string
+          description: Always shown, e.g. "Sponsored" or "Sponsor preview"
+        text:
+          type: string
+          maxLength: 140
+        url:
+          type: [string, "null"]
+          description: https only
+        preview:
+          type: boolean
+          description: True for the sample message used to check the layout
+      required: [label, text, url, preview]
+
     CalendarLength:
       type: integer
       enum: [12, 24]
@@ -732,4 +749,13 @@ components:
           description: One entry per day, dayCount long
           items:
             $ref: "#/components/schemas/SharedDay"
-      required: [title, goal, type, artMode, dayCount, theme, startDate, timeZone, unlockedDays, days]
+        sponsor:
+          oneOf:
+            - $ref: "#/components/schemas/Sponsor"
+            - type: "null"
+          description: >
+            Optional first-party sponsor message for the overview page. Null
+            unless the server's SPONSOR_SLOT is "preview" or "on" (off by
+            default). Text and an optional https link only; no third-party
+            content or tracking.
+      required: [title, goal, type, artMode, dayCount, theme, startDate, timeZone, unlockedDays, days, sponsor]

@@ -5,6 +5,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import { signInButtons } from '@/lib/signIn';
+import { sponsorDisplay, type SponsorData } from '@/lib/sponsor';
 import { calendarProgress, dayView, needsEveryPicture, type DayInput, type DayView } from '@/lib/dayView';
 import './app.css';
 import {
@@ -746,6 +747,22 @@ function CalendarDayEntry() {
   </main></div>;
 }
 
+/**
+ * Optional sponsor message under the shared calendar overview. Renders
+ * nothing unless the server turned the slot on. Text only, so it makes no
+ * extra request; the link opens only when clicked.
+ */
+function SponsorSlot({ sponsor }: { sponsor: SponsorData | null | undefined }) {
+  const view = sponsorDisplay(sponsor);
+  if (!view) return null;
+  return <aside className={`sponsor-slot${view.preview ? ' preview' : ''}`} aria-label={view.label} data-testid="sponsor-slot">
+    <span className="sponsor-label">{view.label}</span>
+    <p className="sponsor-text">{view.href
+      ? <a href={view.href} target="_blank" rel="sponsored noopener noreferrer">{view.text}</a>
+      : view.text}</p>
+  </aside>;
+}
+
 function SharedCalendarPage() {
   const params = useParams<{ shareToken: string }>();
   const [, setLocation] = useLocation();
@@ -786,6 +803,7 @@ function SharedCalendarPage() {
       <Link href="/create" className="btn soft" data-testid="link-make-own-calendar"><Sparkles size={15} /> Make your own calendar</Link>
     </div>
     <p className="small-muted" style={{ textAlign: 'left' }}>This page is public. Locked-day content is not sent to the browser.</p>
+    <SponsorSlot sponsor={calendar.sponsor} />
   </main></Shell>;
 }
 

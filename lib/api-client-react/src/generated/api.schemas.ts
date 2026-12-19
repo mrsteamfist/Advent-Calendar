@@ -116,6 +116,20 @@ export interface AuthProviders {
   providers: AuthProvider[];
 }
 
+export interface Sponsor {
+  /** Always shown, e.g. "Sponsored" or "Sponsor preview" */
+  label: string;
+  /** @maxLength 140 */
+  text: string;
+  /**
+     * https only
+     * @nullable
+     */
+  url: string | null;
+  /** True for the sample message used to check the layout */
+  preview: boolean;
+}
+
 /**
  * How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.
  */
@@ -323,6 +337,8 @@ export interface SharedCalendar {
   unlockedDays: number;
   /** One entry per day, dayCount long */
   days: SharedDay[];
+  /** Optional first-party sponsor message for the overview page. Null unless the server's SPONSOR_SLOT is "preview" or "on" (off by default). Text and an optional https link only; no third-party content or tracking. */
+  sponsor: Sponsor | null;
 }
 
 /**

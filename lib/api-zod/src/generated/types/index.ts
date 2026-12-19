@@ -39,5 +39,6 @@ export * from './sharedCalendar';
 export * from './sharedDay';
 export * from './sharedDayContent';
 export * from './sharedDayState';
+export * from './sponsor';
 export * from './unauthorizedResponse';
 export * from './updateCalendarRequest';

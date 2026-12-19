@@ -665,6 +665,40 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     );
   });
 
+  it("has no sponsor message unless the slot is turned on", async () => {
+    const sponsorOf = async () => (await api("GET", `/shared/${shareToken}`)).body.sponsor;
+    const saved = { ...process.env };
+    try {
+      delete process.env["SPONSOR_SLOT"];
+      assert.equal(await sponsorOf(), null, "off by default");
+
+      process.env["SPONSOR_SLOT"] = "preview";
+      const preview = await sponsorOf();
+      assert.equal(preview.preview, true);
+      assert.equal(preview.url, null);
+      assert.match(preview.label, /preview/i);
+
+      process.env["SPONSOR_SLOT"] = "on";
+      process.env["SPONSOR_TEXT"] = "Winter books at the corner shop";
+      process.env["SPONSOR_URL"] = "https://shop.example/winter";
+      assert.deepEqual(await sponsorOf(), {
+        label: "Sponsored",
+        text: "Winter books at the corner shop",
+        url: "https://shop.example/winter",
+        preview: false,
+      });
+
+      process.env["SPONSOR_URL"] = "http://shop.example";
+      assert.equal((await sponsorOf()).url, null, "only https links");
+    } finally {
+      for (const key of ["SPONSOR_SLOT", "SPONSOR_TEXT", "SPONSOR_URL"]) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+    assert.equal(await sponsorOf(), null);
+  });
+
   it("shows the same shared calendar to another signed-in user", async () => {
     const shared = await api("GET", `/shared/${shareToken}`, { cookie: other });
     assert.equal(shared.status, 200);

@@ -9,6 +9,7 @@ import { calendarDaysTable, calendarsTable, db } from "@workspace/db";
 import { loadCurrentDayImage } from "../lib/dayImages";
 import { parseOrReject, sendError } from "../lib/http";
 import { unlockedDayCount } from "../lib/rules.ts";
+import { sponsorFromEnv } from "../lib/sponsor.ts";
 import { toShared } from "../lib/serialize";
 
 const router: IRouter = Router();
@@ -45,13 +46,11 @@ router.get("/shared/:shareToken", async (req, res) => {
 
   res.set("Cache-Control", "no-store");
   res.json(
-    GetSharedCalendarResponse.parse(
-      toShared(
-        { ...calendar, startDate: calendar.startDate },
-        days,
-        new Date(),
-      ),
-    ),
+    GetSharedCalendarResponse.parse({
+      ...toShared({ ...calendar, startDate: calendar.startDate }, days, new Date()),
+      // Null unless the sponsor slot is turned on (off by default).
+      sponsor: sponsorFromEnv(),
+    }),
   );
 });
 

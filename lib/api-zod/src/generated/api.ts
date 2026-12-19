@@ -523,6 +523,8 @@ export const getSharedCalendarResponseDayCountDefault = 24;
 export const getSharedCalendarResponseThemeNameMin = 1;
 export const getSharedCalendarResponseThemeNameMax = 80;
 
+export const getSharedCalendarResponseSponsorOneTextMax = 140;
+
 
 
 export const GetSharedCalendarResponse = zod.object({
@@ -546,7 +548,13 @@ export const GetSharedCalendarResponse = zod.object({
   "body": zod.string().nullable(),
   "imageKey": zod.string().nullable(),
   "content": zod.record(zod.string(), zod.unknown()).nullable()
-})).describe('One entry per day, dayCount long')
+})).describe('One entry per day, dayCount long'),
+  "sponsor": zod.union([zod.object({
+  "label": zod.string().describe('Always shown, e.g. "Sponsored" or "Sponsor preview"'),
+  "text": zod.string().max(getSharedCalendarResponseSponsorOneTextMax),
+  "url": zod.string().nullable().describe('https only'),
+  "preview": zod.boolean().describe('True for the sample message used to check the layout')
+}),zod.null()]).describe('Optional first-party sponsor message for the overview page. Null unless the server\'s SPONSOR_SLOT is "preview" or "on" (off by default). Text and an optional https link only; no third-party content or tracking.\n')
 })
 
 

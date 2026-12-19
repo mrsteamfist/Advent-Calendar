@@ -124,6 +124,14 @@ Status labels used below:
   no email linking. Setup, secrets and callbacks: section 2.4.1. Tests:
   `artifacts/api-server/src/auth.e2e.test.ts` (mock OpenID provider, no
   network).
+- **Sponsor slot (2026-12-19), off by default.** Optional first-party text
+  slot on the shared overview (`lib/sponsor.ts`, `SponsorSlot`). Replit
+  secrets/env: `SPONSOR_SLOT` = `off` (default) | `preview` | `on`;
+  `SPONSOR_TEXT` (needed for `on`, up to 140 chars); `SPONSOR_URL` (optional,
+  https only). With it off, the share response has `sponsor: null` and the
+  page makes no extra request. There is no ad network, tracking or
+  monetization; see the product design's "Sponsor slot" for the provider
+  plug-in point and the privacy/consent review needed first.
 - **Future (not implemented):** caching similar generated content. See the
   product design's "Future design note"; it waits on Christopher's approval.
 - **Later phases:** AI images and object storage, theme thumbnails, saved

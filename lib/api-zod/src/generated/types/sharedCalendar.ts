@@ -10,6 +10,7 @@ import type { CalendarLength } from './calendarLength';
 import type { CalendarTheme } from './calendarTheme';
 import type { CalendarType } from './calendarType';
 import type { SharedDay } from './sharedDay';
+import type { Sponsor } from './sponsor';
 
 export interface SharedCalendar {
   title: string;
@@ -24,4 +25,6 @@ export interface SharedCalendar {
   unlockedDays: number;
   /** One entry per day, dayCount long */
   days: SharedDay[];
+  /** Optional first-party sponsor message for the overview page. Null unless the server's SPONSOR_SLOT is "preview" or "on" (off by default). Text and an optional https link only; no third-party content or tracking. */
+  sponsor: Sponsor | null;
 }
