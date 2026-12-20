@@ -26,6 +26,7 @@ import {
 } from "@workspace/db";
 import {
   checkCalendarAllowance,
+  hasPaidCalendar,
   lastCountedCreationAt,
   lockAllowance,
   spendCalendarAllowance,
@@ -200,13 +201,23 @@ router.post("/calendars", async (req, res) => {
           isNull(calendarsTable.deletedAt),
         ),
       );
+    const now = new Date();
     const eligibility = checkCreateEligibility({
       plan: user.plan,
       activeOwnedCount: Number(active),
       lastGenerationAt: await lastCountedCreationAt(tx, user.id),
-      now: new Date(),
+      now,
     });
-    if (!eligibility.ok) return { kind: "blocked", eligibility } as const;
+    // A paid extra calendar, if one is ready, stands in for the free one.
+    if (
+      !eligibility.ok &&
+      !(
+        eligibility.reason === "generation_interval" &&
+        (await hasPaidCalendar(tx, user.id, now))
+      )
+    ) {
+      return { kind: "blocked", eligibility } as const;
+    }
 
     const [calendar] = await tx
       .insert(calendarsTable)

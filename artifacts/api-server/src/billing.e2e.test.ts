@@ -12,6 +12,10 @@
  * cancellation keeping calendars; stale out-of-order events; wrong-mode and
  * unknown-customer events; account isolation; and spending an allowance only
  * in the transaction that saves a calendar, including under concurrency.
+ * Together with the free limit (one calendar per rolling 25 days): the free
+ * calendar is spent first, a paid one only when the free one is used, a paid
+ * one never moves the next free date, retries never spend twice, and with
+ * billing off the free limit behaves exactly as before.
  */
 import { after, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -44,6 +48,24 @@ let baseUrl: string;
 let closePool: () => Promise<void>;
 let dbMod: typeof import("@workspace/db");
 let service: typeof import("./lib/billing/service.ts");
+let waitForGeneration: (calendarId: string) => Promise<void>;
+
+/** Fake AI in the generator's JSON shape (challenge calendars only). */
+const fakeAi = {
+  images: { async generate() { return { data: [{ b64_json: Buffer.from("png").toString("base64") }] }; } },
+  chat: {
+    completions: {
+      async create(params: { messages: { content: string }[] }) {
+        const prompt = params.messages.map((m) => m.content).join("\n");
+        const day = Number(/Day to generate: Day (\d+)/.exec(prompt)?.[1]);
+        return { choices: [{ message: { content: JSON.stringify({
+          title: `Day ${day}`, body: `Body ${day}.`,
+          content: { steps: [`Step for day ${day}`], completionCue: `Done ${day}` },
+        }) } }] };
+      },
+    },
+  },
+};
 
 /** In-memory Stripe: just enough state for the billing code paths. */
 class FakeStripe implements StripeGateway {
@@ -188,10 +210,14 @@ async function deliver(type: string, object: Json, opts: { id?: string; livemode
   return { status: res.status, body: await res.json(), eventId: event.id };
 }
 
-async function api(method: string, path: string, user?: string) {
+async function api(method: string, path: string, user?: string, body?: unknown) {
   const res = await fetch(`${baseUrl}/api${path}`, {
     method,
-    headers: user ? { "x-test-user-id": user } : {},
+    headers: {
+      ...(user ? { "x-test-user-id": user } : {}),
+      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
   return { status: res.status, body: text ? JSON.parse(text) : {} };
@@ -259,6 +285,13 @@ before(async () => {
   dbMod = await import("@workspace/db");
   service = await import("./lib/billing/service.ts");
   const gateway = await import("./lib/billing/stripeGateway.ts");
+  const generator = await import("./lib/generator.ts");
+  const moderation = await import("./lib/moderation.ts");
+  const calendarGeneration = await import("./lib/calendarGeneration.ts");
+  generator.setGenerationClientForTests(fakeAi);
+  calendarGeneration.setGenerationRetryDelayForTests(0);
+  waitForGeneration = calendarGeneration.waitForCalendarGeneration;
+  moderation.setModerationEvaluatorForTests(async () => ({ nsfw: 0, inappropriateLanguage: 0, dangerous: 0 }));
   fake = new FakeStripe();
   gateway.setStripeGatewayForTests(fake);
   closePool = () => dbMod.pool.end();
@@ -523,5 +556,137 @@ describe("billing lifecycle (mock Stripe)", () => {
     const hook = await deliver("invoice.paid", { id: dupInv.id });
     assert.equal(await eventOutcome(hook.eventId), "ignored: duplicate_subscription");
     assert.equal((await allowances(alice)).length, 3);
+  });
+});
+
+describe("paid extra calendars together with the free limit (mock Stripe)", () => {
+  const now = Math.floor(Date.now() / 1000);
+  const newCalendar = {
+    title: "Sketching every day", goal: "Draw a little", type: "challenge",
+    typeDetail: "Pencil only", dailyMinutes: 10, progressiveDifficulty: false,
+    theme: { name: "Pine" },
+  };
+  const me = async (user: string) => (await api("GET", "/me", user)).body;
+  const counted = async (user: string) =>
+    (await pglite.query<{ n: number }>("select count(*)::int as n from generation_events where user_id = $1", [user])).rows[0].n;
+  const paidUsed = async (user: string) =>
+    (await pglite.query<{ n: number }>("select count(*)::int as n from calendar_allowances where user_id = $1 and consumed_at is not null", [user])).rows[0].n;
+  /** Create a calendar and wait for its Day 1 preview. */
+  const previewed = async (user: string, dayCount: 12 | 24 = 24) => {
+    const res = await api("POST", "/calendars", user, { ...newCalendar, dayCount });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    await waitForGeneration(res.body.id);
+    return res.body.id as string;
+  };
+  const keep = async (user: string, id: string) => {
+    const res = await api("POST", `/calendars/${id}/generate`, user);
+    if (res.status === 202) await waitForGeneration(id);
+    return res;
+  };
+  /** Subscribe `user` through checkout and deliver the paid first invoice. */
+  const subscribe = async (user: string) => {
+    assert.equal((await api("POST", "/billing/checkout", user)).status, 200);
+    const session = [...fake.sessions.values()].at(-1)!;
+    const { inv } = fake.completeCheckout(session.id, now - DAY);
+    const hook = await deliver("invoice.paid", { id: inv.id });
+    assert.equal(await eventOutcome(hook.eventId), "applied: granted");
+  };
+
+  beforeEach(() => setBillingEnv(true));
+
+  it("spends the free calendar first, then the paid one, then blocks", async () => {
+    const user = "user_together_a";
+    await subscribe(user);
+    assert.equal((await me(user)).canCreateCalendar, true);
+
+    // 1st calendar: the free one, even though a paid one is ready.
+    const first = await previewed(user, 24);
+    assert.equal((await keep(user, first)).status, 202);
+    assert.equal(await counted(user), 1);
+    assert.equal(await paidUsed(user), 0);
+    const freeNext = (await me(user)).nextEligibleGenerationAt;
+    assert.ok(freeNext);
+
+    // Free calendar used, paid one ready: creating is allowed.
+    const meNow = await me(user);
+    assert.equal(meNow.canCreateCalendar, true);
+    assert.equal(meNow.createBlockedReason, null);
+
+    // 2nd calendar (12 days): spends the paid one, not the free window.
+    const second = await previewed(user, 12);
+    assert.equal(await paidUsed(user), 0, "a preview spends nothing");
+    assert.equal((await keep(user, second)).status, 202);
+    assert.equal(await paidUsed(user), 1);
+    assert.equal(await counted(user), 1, "no free-window row for a paid calendar");
+    assert.equal((await me(user)).nextEligibleGenerationAt, freeNext, "next free date unchanged");
+    const [row] = await allowances(user);
+    assert.equal(row.calendarId, second);
+
+    // Keeping again (a retry) never spends twice.
+    const retry = await api("POST", `/calendars/${second}/generate`, user);
+    assert.notEqual(retry.status, 403);
+    assert.equal(await paidUsed(user), 1);
+
+    // Both used: blocked with the free limit's own answer.
+    const after = await me(user);
+    assert.equal(after.canCreateCalendar, false);
+    assert.equal(after.createBlockedReason, "generation_interval");
+    const blocked = await api("POST", "/calendars", user, newCalendar);
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.body.error, "generation_interval");
+    assert.equal(blocked.body.nextEligibleAt, new Date(freeNext).toISOString());
+
+    // Both calendars stay.
+    const list = await api("GET", "/calendars", user);
+    assert.deepEqual(list.body.map((c: Json) => c.id).sort(), [first, second].sort());
+  });
+
+  it("does not spend the paid calendar on a draft that is never kept", async () => {
+    const user = "user_together_b";
+    await subscribe(user);
+    const first = await previewed(user);
+    await keep(user, first);
+    // A draft started with the paid calendar, then abandoned (deleted).
+    const draft = await previewed(user);
+    assert.equal((await api("DELETE", `/calendars/${draft}`, user)).status, 204);
+    assert.equal(await paidUsed(user), 0);
+    assert.equal((await me(user)).canCreateCalendar, true);
+  });
+
+  it("only one of two concurrent keeps can spend a single paid calendar", async () => {
+    const user = "user_together_c";
+    await subscribe(user);
+    await keep(user, await previewed(user));
+    const a = await previewed(user);
+    const b = await previewed(user);
+    const results = await Promise.all([
+      api("POST", `/calendars/${a}/generate`, user),
+      api("POST", `/calendars/${b}/generate`, user),
+    ]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [202, 403]);
+    for (const id of [a, b]) await waitForGeneration(id);
+    assert.equal(await paidUsed(user), 1);
+  });
+
+  it("leaves the free limit exactly as before when billing is off", async () => {
+    const user = "user_together_d";
+    await subscribe(user); // has a paid calendar ready
+    await keep(user, await previewed(user));
+    setBillingEnv(false);
+    const after = await me(user);
+    assert.equal(after.canCreateCalendar, false);
+    assert.equal(after.createBlockedReason, "generation_interval");
+    assert.equal((await api("POST", "/calendars", user, newCalendar)).status, 403);
+    assert.equal(await paidUsed(user), 0);
+  });
+
+  it("never lets one account spend another's paid calendar", async () => {
+    const payer = "user_together_e";
+    const other = "user_together_f";
+    await subscribe(payer);
+    await keep(other, await previewed(other));
+    assert.equal((await me(other)).canCreateCalendar, false);
+    assert.equal((await api("POST", "/calendars", other, newCalendar)).status, 403);
+    assert.equal((await allowances(payer))[0].consumedAt, null);
   });
 });

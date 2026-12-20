@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { billingUiEnabled, checkoutReturn, ExtraCalendarCard, type BillingStatus } from '@/lib/billing';
+import { checkoutReturn, ExtraCalendarCard, type BillingStatus } from '@/lib/billing';
 
-/** Off unless the build sets VITE_BILLING_UI=on; see lib/billing.ts. */
-const BILLING_UI = billingUiEnabled(import.meta.env);
+/**
+ * Off unless the build sets VITE_BILLING_UI=on (same rule as
+ * billingUiEnabled in lib/billing.ts). Compared literally so a build without
+ * the flag leaves the billing card out of the bundle entirely.
+ */
+const BILLING_UI = import.meta.env.VITE_BILLING_UI === 'on';
 
 async function billingRequest<T>(method: 'GET' | 'POST', path: string): Promise<T | null> {
   const res = await fetch(`/api/billing/${path}`, { method, credentials: 'include' });

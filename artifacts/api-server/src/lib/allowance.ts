@@ -11,9 +11,22 @@
  * Every path that checks or spends the allowance runs in a transaction that
  * first takes the account's advisory lock (lockAllowance), so concurrent
  * requests for one account are serialized and can't both pass.
+ *
+ * Paid extra calendars (docs/billing-stripe.md), only while billing is on:
+ * when the free calendar isn't available, keeping a preview spends one
+ * extra calendar from a paid month instead, in the same transaction. The
+ * free calendar is always used first. A calendar paid this way gets no
+ * `generation_events` row, so it doesn't push back the next free calendar.
  */
 import { desc, eq, sql } from "drizzle-orm";
-import { db, generationEventsTable, type User } from "@workspace/db";
+import {
+  calendarAllowancesTable,
+  db,
+  generationEventsTable,
+  type User,
+} from "@workspace/db";
+import { billingGateFromEnv } from "./billing/config.ts";
+import { availableAllowance, consumeAllowance } from "./billing/service.ts";
 import { nextEligibleGenerationAt } from "./rules.ts";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -39,13 +52,38 @@ export async function lastCountedCreationAt(
   return last?.createdAt ?? null;
 }
 
+/**
+ * Billing tables are read only while billing is on, which it never is in a
+ * published deployment (billing/config.ts).
+ */
+function paidCalendarsOn(): boolean {
+  return billingGateFromEnv(process.env).enabled;
+}
+
+/** Whether a paid extra calendar is ready to use now. */
+export async function hasPaidCalendar(
+  tx: Tx | typeof db,
+  userId: string,
+  now: Date,
+): Promise<boolean> {
+  if (!paidCalendarsOn()) return false;
+  return (await availableAllowance(tx, userId, now)).available > 0;
+}
+
 async function isCounted(tx: Tx, calendarId: string): Promise<boolean> {
   const [row] = await tx
     .select({ id: generationEventsTable.id })
     .from(generationEventsTable)
     .where(eq(generationEventsTable.calendarId, calendarId))
     .limit(1);
-  return Boolean(row);
+  if (row) return true;
+  if (!paidCalendarsOn()) return false;
+  const [paid] = await tx
+    .select({ id: calendarAllowancesTable.id })
+    .from(calendarAllowancesTable)
+    .where(eq(calendarAllowancesTable.calendarId, calendarId))
+    .limit(1);
+  return Boolean(paid);
 }
 
 /**
@@ -60,7 +98,9 @@ export async function checkCalendarAllowance(
   now: Date,
 ): Promise<AllowanceCheck> {
   if (await isCounted(tx, calendarId)) return { ok: true };
-  return checkInterval(tx, user, now);
+  const free = await checkInterval(tx, user, now);
+  if (free.ok || !(await hasPaidCalendar(tx, user.id, now))) return free;
+  return { ok: true };
 }
 
 async function checkInterval(
@@ -88,7 +128,16 @@ export async function spendCalendarAllowance(
 ): Promise<AllowanceCheck> {
   if (await isCounted(tx, calendarId)) return { ok: true };
   const check = await checkInterval(tx, user, now);
-  if (!check.ok) return check;
+  if (!check.ok) {
+    // Free calendar used: spend a paid extra calendar, if one is ready.
+    if (
+      paidCalendarsOn() &&
+      (await consumeAllowance(tx, { userId: user.id, calendarId, now }))
+    ) {
+      return { ok: true };
+    }
+    return check;
+  }
   await tx
     .insert(generationEventsTable)
     .values({ userId: user.id, calendarId, createdAt: now });

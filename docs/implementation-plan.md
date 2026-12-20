@@ -435,7 +435,10 @@ were recorded when a draft was created; they still count from that time.
   progress. It is open whether anonymous viewers keep progress. **Default
   (open):** anonymous progress in `localStorage`, signed-in progress in the
   DB.
-- `subscriptions`: blocked on the billing provider and plans.
+- `subscriptions`: blocked on the billing provider and plans. A gated,
+  test-mode-only Stripe candidate exists (`billing_customers`,
+  `billing_subscriptions`, `stripe_events`, `calendar_allowances`); see
+  [billing-stripe.md](./billing-stripe.md).
 - `generation_jobs (id, calendar_id, kind, status, error, created_at)`: see
   3.5.
 

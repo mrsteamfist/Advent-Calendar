@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { and, count, eq, isNull } from "drizzle-orm";
 import { GetMeResponse } from "@workspace/api-zod";
 import { calendarsTable, db } from "@workspace/db";
-import { lastCountedCreationAt } from "../lib/allowance.ts";
+import { hasPaidCalendar, lastCountedCreationAt } from "../lib/allowance.ts";
 import { requireAuth } from "../lib/clerkAuth";
 import {
   checkCreateEligibility,
@@ -37,6 +37,11 @@ router.get("/me", requireAuth, async (req, res) => {
     lastGenerationAt,
     now,
   });
+  // A paid extra calendar, if one is ready, stands in for the free one.
+  const canCreate =
+    eligibility.ok ||
+    (eligibility.reason === "generation_interval" &&
+      (await hasPaidCalendar(db, user.id, now)));
 
   res.json(
     GetMeResponse.parse({
@@ -45,8 +50,12 @@ router.get("/me", requireAuth, async (req, res) => {
       email: typeof claims?.email === "string" ? claims.email : null,
       profileImageUrl: null,
       plan: user.plan,
-      canCreateCalendar: eligibility.ok,
-      createBlockedReason: eligibility.ok ? null : eligibility.reason,
+      canCreateCalendar: canCreate,
+      createBlockedReason: eligibility.ok
+        ? null
+        : canCreate
+          ? null
+          : eligibility.reason,
       nextEligibleGenerationAt: nextEligibleGenerationAt({
         plan: user.plan,
         lastGenerationAt,

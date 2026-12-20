@@ -13,9 +13,10 @@ anyone, and the published app never runs it (see "Gates").
 - This is **in addition to** the free allowance (one calendar per rolling 25
   days, built on the separate free-limit branch). The **free calendar is
   spent first**; an extra one is spent only when the free one isn't available.
-- An extra calendar is spent **only when a calendar is actually saved**: the
-  debit runs in the same database transaction as the calendar insert, so a
-  failed save spends nothing. Deleting a calendar does not refund it.
+- An extra calendar is spent **only when a calendar is actually kept**: the
+  debit runs in the same database transaction that counts the calendar
+  (keeping its Day 1 preview, as the free limit does), so a failed or
+  abandoned one spends nothing. Deleting a kept calendar does not refund it.
 - Cancelling (in Stripe's customer portal) stops future charges. **Existing
   calendars are never touched**, and a period already paid for keeps its
   extra calendar until that period ends.
@@ -151,44 +152,52 @@ charged.
    → one extra calendar for that month.
 6. Renewal without rollover: on a test clock, advance a month without using
    the extra calendar → still 1 ready (the new month's), not 2.
-7. After the free-limit integration: with the free calendar used, create a
-   calendar → the extra one is spent; a failed create spends nothing.
+7. With the free calendar used and an extra one ready: create a calendar and
+   keep its preview → the extra one is spent and "next free calendar" date
+   is unchanged; delete a draft before keeping it → nothing is spent.
 
 ## Verified so far
 
-- **Mock Stripe only** (no Stripe network calls): 21 end-to-end API tests
+- **Mock Stripe only** (no Stripe network calls): 26 end-to-end API tests
   in `src/billing.e2e.test.ts` (real app, routes and SQL on in-memory
-  PGlite; webhook signatures made and checked with the real SDK) and 9
+  PGlite; webhook signatures made and checked with the real SDK), 5 of them
+  driving the real create / preview / keep flow with the free limit, and 9
   unit tests in `src/lib/billing/billing.test.ts`; 6 render/copy tests for
   the card in `advent-calendar-prototype/src/lib/billing.test.ts`.
 - **Not verified**: a run against a real Stripe sandbox (none was
   configured); true parallel sessions on a real Postgres (PGlite has one
   session, so the concurrency tests are serialized; the protection relies
-  on Postgres advisory and row locks); the card's look in a browser; the
-  create-route integration (below).
+  on Postgres advisory and row locks); the card's look in a browser.
 
-## Integration with the free limit (pending)
+## How it fits the free limit
 
-The free-limit change (one free calendar per rolling 25 days) is on its own
-branch. Once it is on `main`, wire this in `POST /api/calendars`, inside the
-existing per-user transaction:
+The free limit (one calendar per rolling 25 days, `src/lib/allowance.ts`)
+counts a calendar when its owner **keeps the Day 1 preview**
+(`POST /api/calendars/:id/generate`), not when the draft is made. The paid
+extra calendar plugs into the same points, all under the account's existing
+advisory lock and only while billing is on:
 
-1. Work out `freeAvailable` with the free-limit rule.
-2. If billing is on (`billingGateFromEnv`), read `availableAllowance(tx, …)`.
-3. `chooseCalendarQuota({ freeAvailable, allowanceAvailable })`; block if
-   not ok (403, existing error codes, with an "extra calendar" hint).
-4. Insert the calendar as now; if the source is `allowance`, call
-   `consumeAllowance(tx, { userId, calendarId, now })` and roll back if it
-   returns null.
-5. Make the free 25-day window ignore calendars paid with an allowance
-   (they're the `calendar_id`s in `calendar_allowances`), so using an extra
-   calendar doesn't push back the next free one.
-6. `GET /api/me`: `canCreateCalendar` true when either quota is available;
-   add an e2e test covering free-first, then extra, then blocked.
+- Keeping a preview: if the free calendar is available it is spent (a
+  `generation_events` row, as before). Otherwise one paid extra calendar is
+  spent (`consumeAllowance`, its `calendar_id` set) in the same transaction;
+  if neither is available the answer is the free limit's 403
+  `generation_interval`. A retry of a calendar already paid for spends
+  nothing.
+- A paid calendar writes no `generation_events` row, so it never moves the
+  date of the next free calendar.
+- Creating a draft and re-making a preview are allowed when a paid extra
+  calendar is ready (nothing is spent until the preview is kept, so an
+  abandoned draft costs nothing).
+- `GET /api/me`: `canCreateCalendar` is true when either is available;
+  `nextEligibleGenerationAt` still shows the next free date.
+- With billing off (the default, and always in a published deployment) none
+  of the billing tables are read and the free limit behaves exactly as
+  before.
 
 ## Release gates (before any real money)
 
-1. Free-limit integration above merged and tested together.
+1. Combined free-limit + billing run on Replit with billing on in
+   Development.
 2. Full test-mode checklist passed in a Stripe sandbox on Replit.
 3. Owner decisions: refunds and disputes (currently an unused extra calendar
    is not revoked on refund), taxes / Stripe Tax, receipts, terms of

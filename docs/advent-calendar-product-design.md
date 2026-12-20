@@ -31,7 +31,10 @@ and publishes it, anyone with the share link can view the same fixed calendar.
   their next free calendar, in their own locale, and can still open their
   calendars.
 - Paid plans (limits, pricing, billing) are a separate pending decision. No
-  upgrade is offered yet.
+  upgrade is offered yet. A candidate, **$1 USD/month for one extra calendar
+  per paid month** (non-rollover, free calendar used first), is built with
+  Stripe behind gates that are off by default and test-mode only; see
+  [billing-stripe.md](./billing-stripe.md).
 - Users may create multiple accounts. The product will not try to prevent this.
 - **Sign-in options (2026-12-19):** Replit, Google, and Sign in with Apple
   (for iOS users). Only configured options are shown. Each option is its own
