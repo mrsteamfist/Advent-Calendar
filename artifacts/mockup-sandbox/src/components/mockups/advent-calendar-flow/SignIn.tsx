@@ -26,7 +26,7 @@ function CalendarKeepsake() {
           ))}
         </div>
         <div className="absolute bottom-[24px] left-0 right-0 text-center font-serif text-[21px] tracking-[-0.04em] text-[#345c48]">
-          Day by Day
+          My Advent Calendar
         </div>
       </div>
       <div className="absolute right-[23px] top-[16px] grid h-[49px] w-[49px] rotate-[11deg] place-items-center rounded-full border border-[#c38a4a] bg-[#f5e7cc] font-serif text-[14px] text-[#9a6437] shadow-sm">
@@ -160,7 +160,7 @@ export function SignIn() {
           </form>
 
           <p className="mt-6 text-center text-[13px] text-[#758174]">
-            New to Day by Day?{" "}
+            New to My Advent Calendar?{" "}
             <a className="font-bold text-[#285c49] underline decoration-[#b5c1ad] underline-offset-4 hover:text-[#173d31]" href={dashboardRoute}>
               Create an account
             </a>

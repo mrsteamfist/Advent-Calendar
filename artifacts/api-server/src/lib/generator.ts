@@ -191,7 +191,7 @@ export async function generateCalendarDayContent(params: {
     .map((d) => `Day ${d.dayNumber}: ${d.title!.trim()}`);
 
   const systemPrompt = [
-    `You create warm, practical, strictly family-friendly (SFW) daily entries for a ${calendar.dayCount}-day learning advent calendar called Day by Day.`,
+    `You create warm, practical, strictly family-friendly (SFW) daily entries for a ${calendar.dayCount}-day learning advent calendar called My Advent Calendar.`,
     "Never include NSFW, sexually explicit, hateful, abusive, profane, or dangerous content.",
     "Respond ONLY with a valid JSON object matching this shape:",
     '{ "title": string (max 120 chars), "body": string (2-4 concise, engaging sentences), "content": object }.',

@@ -24,7 +24,7 @@ export function AppLayout({ children, active, signedIn = true }: AppLayoutProps)
           <span className="advent-flow__brand-mark" aria-hidden="true">
             24
           </span>
-          <span className="advent-flow__brand-name">Day by Day</span>
+          <span className="advent-flow__brand-name">My Advent Calendar</span>
         </a>
 
         {signedIn ? (

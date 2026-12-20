@@ -111,7 +111,7 @@ export function Dashboard() {
         <a href={guideRoute} className="db-owned-card">
           <div className="db-owned-visual">
             <div className="db-owned-paper">
-              <span className="db-paper-kicker">A DAY BY DAY GUIDE</span>
+              <span className="db-paper-kicker">MY ADVENT CALENDAR GUIDE</span>
               <span className="db-paper-title">The Advent<br />Calendar Creator</span>
               <span className="db-paper-line" />
               <span className="db-paper-days"><CalendarDays size={14} /> 24 days to make it yours</span>

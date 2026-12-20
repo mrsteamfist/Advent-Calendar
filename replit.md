@@ -1,4 +1,4 @@
-# Day by Day — AI Advent Calendars
+# My Advent Calendar — AI Advent Calendars
 
 Users create a 24-day learning calendar with AI-generated daily activities and theme, publish it, and share a link that anyone can open.
 

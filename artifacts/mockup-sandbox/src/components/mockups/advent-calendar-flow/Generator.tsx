@@ -402,7 +402,7 @@ export function Generator() {
         <section className="generator-rules">
           <div className="generator-rules__intro">
             <span className="generator-rules__seal"><Sparkles size={17} /></span>
-            <div><span className="generator-kicker">The promise of Day by Day</span><h2>Small enough to keep.</h2></div>
+            <div><span className="generator-kicker">The promise of My Advent Calendar</span><h2>Small enough to keep.</h2></div>
           </div>
             <div className="generator-rule"><span className="generator-rule__num">01</span><p><strong>Free: one calendar every 25 days.</strong><br />Paid accounts can create more without waiting.</p></div>
             <div className="generator-rule"><span className="generator-rule__num">02</span><p><strong>No NSFW or dangerous content.</strong><br />Keep activities safe and appropriate.</p></div>

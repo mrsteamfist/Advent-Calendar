@@ -219,7 +219,7 @@ function SignInRequired({ returnTo }: { returnTo: string }) {
         ? <>
             <p className="eyebrow">Account access</p>
             <h1 className="display" style={{ fontSize: 34 }}>Your account could not be loaded.</h1>
-            <p className="body-copy">You are signed in, but this account does not have an available Day by Day profile yet.</p>
+            <p className="body-copy">You are signed in, but this account does not have an available My Advent Calendar profile yet.</p>
           </>
         : <>
             <p className="eyebrow">Your calendars are private</p>
@@ -247,7 +247,7 @@ function SignOutButton({ user }: { user: CurrentUser }) {
 function Header({ active, user }: { active?: 'dashboard' | 'create'; user?: CurrentUser }) {
   return <header className="topbar">
     <Link className="brand" href="/dashboard" data-testid="link-brand">
-      <span className="brand-mark" aria-hidden="true">24</span><span className="brand-name">Day by Day</span>
+      <span className="brand-mark" aria-hidden="true">24</span><span className="brand-name">My Advent Calendar</span>
     </Link>
     <nav className="nav" aria-label="Main navigation">
       <Link href="/dashboard" aria-current={active === 'dashboard' ? 'page' : undefined} data-testid="link-calendars">My calendars</Link>
@@ -267,7 +267,7 @@ function HomePage() {
   return <div className="daybyday">
     <header className="topbar">
       <Link className="brand" href="/" data-testid="link-brand">
-        <span className="brand-mark" aria-hidden="true">24</span><span className="brand-name">Day by Day</span>
+        <span className="brand-mark" aria-hidden="true">24</span><span className="brand-name">My Advent Calendar</span>
       </Link>
       <nav className="nav" aria-label="Account">
         <Link href="/sign-in" data-testid="link-sign-in-top">Sign in</Link>
@@ -283,7 +283,7 @@ function HomePage() {
           <div className="paper">
             <span className="paper-kicker">a little each day</span>
             <div className="paper-grid">{Array.from({ length: 8 }, (_, i) => <span key={i}>{String(i + 1).padStart(2, '0')}</span>)}</div>
-            <span className="paper-title">Day by Day</span>
+            <span className="paper-title">My Advent Calendar</span>
           </div>
           <span className="seal" aria-hidden="true">24</span>
         </div>
@@ -335,7 +335,7 @@ function AuthPage({ eyebrow, title, children }: { eyebrow: string; title: string
   return <div className="daybyday">
     <header className="topbar">
       <Link className="brand" href="/" data-testid="link-brand">
-        <span className="brand-mark" aria-hidden="true">24</span><span className="brand-name">Day by Day</span>
+        <span className="brand-mark" aria-hidden="true">24</span><span className="brand-name">My Advent Calendar</span>
       </Link>
       <Link className="nav" href="/" data-testid="link-home">Home</Link>
     </header>
@@ -348,7 +348,7 @@ function AuthPage({ eyebrow, title, children }: { eyebrow: string; title: string
           <div className="paper">
             <span className="paper-kicker">a little each day</span>
             <div className="paper-grid">{Array.from({ length: 8 }, (_, i) => <span key={i}>{String(i + 1).padStart(2, '0')}</span>)}</div>
-            <span className="paper-title">Day by Day</span>
+            <span className="paper-title">My Advent Calendar</span>
           </div>
           <span className="seal" aria-hidden="true">24</span>
         </div>
@@ -364,7 +364,7 @@ function AuthPage({ eyebrow, title, children }: { eyebrow: string; title: string
 
 function HomeRedirect() {
   const { isLoaded, isSignedIn } = useAuth();
-  if (!isLoaded) return <LoadingPage message="Getting Day by Day ready…" />;
+  if (!isLoaded) return <LoadingPage message="Getting My Advent Calendar ready…" />;
   return isSignedIn ? <Redirect to="/dashboard" /> : <HomePage />;
 }
 
@@ -432,7 +432,7 @@ function Dashboard() {
       <div className="section-head"><div><p className="eyebrow">A little kindness, passed along</p><h2 id="shared-heading">Shared with you</h2><p className="section-intro">Shared calendars open straight from their link; no account needed.</p></div><span className="shared-count"><Users size={14} /> Link access</span></div>
       <div className="empty-state">When someone shares a calendar link, open it to view the same published calendar they created.</div>
     </section>
-    <aside className="bottom-note"><span className="mini-calendar" aria-hidden="true"><strong>24</strong></span><span><strong>New to Day by Day?</strong> <Link href="/guide" className="text-link">Read the calendar guide <ArrowRight size={14} /></Link></span></aside>
+    <aside className="bottom-note"><span className="mini-calendar" aria-hidden="true"><strong>24</strong></span><span><strong>New to My Advent Calendar?</strong> <Link href="/guide" className="text-link">Read the calendar guide <ArrowRight size={14} /></Link></span></aside>
   </main></Shell>;
 }
 
@@ -460,7 +460,7 @@ function TutorialCalendarPage() {
       <section>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 9, color: '#a76a32' }}><Gift size={16} /><p className="eyebrow" style={{ margin: 0 }}>A little guide to getting started</p></div>
         <h1 className="display guide-title">The Advent Calendar Creator</h1>
-        <p className="body-copy" style={{ maxWidth: 620 }}>Twenty-four gentle steps to turn a learning goal into a ritual you’ll look forward to. Open a day to see how Day by Day works.</p>
+        <p className="body-copy" style={{ maxWidth: 620 }}>Twenty-four gentle steps to turn a learning goal into a ritual you’ll look forward to. Open a day to see how My Advent Calendar works.</p>
         <div className="guide-legend"><span><i className="legend-dot" /> Opened</span><span><i className="legend-dot available" /> Available today</span><span><i className="legend-dot locked" /> Opens soon</span></div>
         <section className="calendar-board" aria-label="24-day Advent calendar">
           <div className="board-head"><div><span className="board-kicker">Your December ritual</span><strong>A little learning, every day</strong></div><span className="opened-pill"><Clock3 size={13} /> 3 of 24 days</span></div>
@@ -1089,7 +1089,7 @@ function Generator() {
         </button>)}</div>
       </section>
     </div>
-    <section className="rules"><div><p className="eyebrow">The promise of Day by Day</p><h2>Small enough to keep.</h2></div><div className="rule"><span className="rule-num">01</span><span><strong>Gentle by design.</strong><br />One small thing at a time.</span></div><div className="rule"><span className="rule-num">02</span><span><strong>Safe and thoughtful.</strong><br />No dangerous content.</span></div><div className="rule"><span className="rule-num">03</span><span><strong>One shared version.</strong><br />Published content is the same for everyone.</span></div></section>
+    <section className="rules"><div><p className="eyebrow">The promise of My Advent Calendar</p><h2>Small enough to keep.</h2></div><div className="rule"><span className="rule-num">01</span><span><strong>Gentle by design.</strong><br />One small thing at a time.</span></div><div className="rule"><span className="rule-num">02</span><span><strong>Safe and thoughtful.</strong><br />No dangerous content.</span></div><div className="rule"><span className="rule-num">03</span><span><strong>One shared version.</strong><br />Published content is the same for everyone.</span></div></section>
     <div className="generator-bottom">
       <p><LockKeyhole size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />{formComplete ? 'Your draft is saved to your account.' : 'Fill in every field to preview Day 1.'}</p>
       <button className="btn" type="button" onClick={submit} disabled={createCalendar.isPending || !formComplete || !account.data.canCreateCalendar} data-testid="button-create-calendar-submit">
@@ -1150,7 +1150,7 @@ function ClerkProviderWithRoutes() {
       signUpUrl={`${basePath}/sign-up`}
       localization={{
         signIn: { start: { title: 'Welcome back', subtitle: 'Sign in to access your calendars' } },
-        signUp: { start: { title: 'Create your account', subtitle: 'Start a daily ritual with Day by Day' } },
+        signUp: { start: { title: 'Create your account', subtitle: 'Start a daily ritual with My Advent Calendar' } },
       }}
       routerPush={(to) => setLocation(stripBase(to))}
       routerReplace={(to) => setLocation(stripBase(to), { replace: true })}

@@ -20,7 +20,7 @@
 .topbar { height: 76px; display:flex; align-items:center; justify-content:space-between; gap:20px; padding:0 clamp(20px,5vw,72px); border-bottom:1px solid rgba(86,101,78,.14); background:rgba(250,247,239,.9); }
 .brand { display:flex; align-items:center; gap:10px; color:var(--deep); }
 .brand-mark { width:35px;height:35px;display:grid;place-items:center;border-radius:11px 11px 11px 4px;background:var(--green);color:var(--cream);font:700 19px Georgia,serif; }
-.brand-name { font:700 20px Georgia,serif; letter-spacing:-.04em; }
+.brand-name { font:700 20px Georgia,serif; letter-spacing:-.04em;white-space:nowrap; }
 .nav { display:flex; align-items:center; gap:clamp(15px,2.6vw,34px); }
 .nav a { color:var(--muted); font-size:13px; font-weight:700; transition:color .16s; }
 .nav a:hover,.nav a[aria-current="page"] { color:var(--deep); }
@@ -49,7 +49,7 @@
 .paper-grid { position:absolute;top:51px;left:24px;right:24px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px; }
 .paper-grid span { height:31px;display:grid;place-items:center;border:1px solid #d7c4a2;background:#f9f3e9;color:#58715c;font:12px Georgia,serif; }
 .paper-grid span:nth-child(4) { background:var(--red);color:#fff8eb; }
-.paper-title { position:absolute;bottom:23px;width:100%;text-align:center;color:#345c48;font:25px Georgia,serif; }
+.paper-title { position:absolute;bottom:20px;width:100%;text-align:center;color:#345c48;font:18px/1.1 Georgia,serif;white-space:nowrap; }
 .seal { position:absolute;right:19px;top:0;width:49px;height:49px;display:grid;place-items:center;transform:rotate(11deg);border:1px solid #c38a4a;border-radius:50%;background:#f5e7cc;color:#9a6437;font:16px Georgia,serif; }
 .signin-footer { position:relative;z-index:1;display:flex;align-items:center;gap:11px;border-top:1px solid #dfd2bc;padding-top:16px;color:var(--muted);font-size:11px; }
 .initials { width:29px;height:29px;display:grid;place-items:center;border:2px solid #f4eddf;border-radius:50%;background:#d9c8a9;color:#365744;font:12px Georgia,serif; }
@@ -264,10 +264,11 @@ button.day-tile { cursor:pointer; }
  .rules { grid-template-columns:repeat(2,1fr); }
 }
 @media (max-width:640px) {
- .topbar { height:66px;padding:0 16px; }
- .brand-name { font-size:17px; }
- .nav { gap:12px; }
- .nav a { font-size:11px; }
+ .topbar { height:66px;padding:0 16px;gap:12px; }
+ .brand-name { font-size:14px; }
+ .nav { flex:none;gap:8px; }
+ .nav a { font-size:11px;white-space:nowrap; }
+ .topbar .btn { min-height:38px;padding:0 10px;font-size:10px;white-space:nowrap; }
  .profile { width:32px;height:32px; }
  .page { width:min(100% - 32px,560px);padding:29px 0 48px; }
  .welcome { grid-template-columns:1fr;gap:23px;padding-top:4px; }

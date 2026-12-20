@@ -432,7 +432,7 @@
   }
 }
 
-/* Day by Day's paper-and-evergreen palette. These values intentionally replace
+/* My Advent Calendar's paper-and-evergreen palette. These values intentionally replace
    the starter theme tokens above so every scaffold component inherits the same
    considered, warm foundation. */
 :root {

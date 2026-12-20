@@ -150,7 +150,7 @@ Status labels used below:
 
 | Area | State |
 | --- | --- |
-| `artifacts/advent-calendar-prototype` | Vite + React UI ("Day by Day"). Uses Clerk sign-in and generated API hooks for owned calendar listing, draft creation, owner detail/delete, and public share views. The guide and sample first-day preview are local example content. |
+| `artifacts/advent-calendar-prototype` | Vite + React UI ("My Advent Calendar"). Uses Clerk sign-in and generated API hooks for owned calendar listing, draft creation, owner detail/delete, and public share views. The guide and sample first-day preview are local example content. |
 | `artifacts/mockup-sandbox` | Design canvas mockups (SignIn, Dashboard, Generator, CalendarGuide). Reference only, not shipped. |
 | `artifacts/api-server` | Express 5 server: health, Clerk auth, `/me`, calendar CRUD and publish, public shared view. Rules in `src/lib/rules.ts`. Reads `PORT` (artifact `localPort` 8080) and requires `DATABASE_URL` at startup. |
 | `lib/db` | Drizzle + `pg` wired to `DATABASE_URL`. Phase 1 tables are defined in `src/schema/` and applied to the development database. |

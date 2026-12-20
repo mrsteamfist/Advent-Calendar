@@ -135,7 +135,7 @@ export function CalendarGuide() {
             <h1 className="advent-flow__display max-w-[720px]">The Advent Calendar Creator</h1>
             <p className="advent-flow__body mt-4 max-w-[620px]">
               Twenty-four gentle steps to turn a learning goal into a ritual you’ll look forward to.
-              Open a day to see how Day by Day works.
+              Open a day to see how My Advent Calendar works.
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] font-semibold text-[#758174]">
