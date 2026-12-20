@@ -295,6 +295,76 @@ Policy widened only for that provider. Nothing of the kind exists today.
 - **Data.** No viewer data, share tokens or calendar content may go to an
   ad provider. Update the privacy policy before turning anything on.
 
+## Google AdSense (prepared, not serving)
+
+Added 2026-12-20 at Christopher's request: Google AdSense **publisher**
+monetization, with one manually placed responsive ad unit below the shared
+calendar overview. This is not Auto ads, and it is not Google Ads
+(advertising our own app). **No real ads serve, and no Google script loads.**
+What exists is verification plumbing and an inert preview. Nothing here
+uses viewer data or personalization.
+
+**Built (all off by default):**
+- **Site verification meta tag.** With `ADSENSE_PUBLISHER_ID` set at build
+  time, the build adds
+  `<meta name="google-adsense-account" content="ca-pub-…">` to `<head>`.
+  AdSense lists three verification methods to choose from (AdSense code
+  snippet, ads.txt snippet, meta tag); any one is enough, and none of the
+  others is required (support.google.com/adsense/answer/12169212). **The meta
+  tag is the method chosen for now.** It needs no script. The ID is
+  validated; a malformed one fails the build.
+- **Optional ads.txt (off).** With `ADSENSE_ADS_TXT=on` as well, the build emits
+  `/ads.txt` containing exactly
+  `google.com, pub-…, DIRECT, f08c47fec0942fa0`
+  (support.google.com/adsense/answer/12171612).
+- **One slot, inert preview.** With `VITE_ADSENSE_SLOT=preview`, the shared
+  calendar overview shows a dashed placeholder labeled "Advertisement ·
+  preview", below the existing sponsor slot. It has no Google code, no
+  `<ins class="adsbygoogle">`, and no script, image, link or request. It is
+  never shown on other pages (day pages, dashboard, creator, sign-in).
+  Unset or any other value: nothing renders. There is no "live" mode.
+- The existing first-party sponsor slot is unchanged.
+
+**Why serving stops here.** Showing real ads needs things only the owner
+can decide or do:
+1. **Google approval of the site.** Add the site in AdSense, verify it, and
+   request review (Google says 2-4 weeks).
+2. **ads.txt (optional, later).** Google crawls ads.txt from the root
+   domain (support.google.com/adsense/answer/7679060). `replit.app` is on
+   the Public Suffix List, so the app's own `<name>.replit.app` host is its
+   registrable domain. ads.txt can be served there, and no custom domain is
+   required for it. Confirm in AdSense that it shows as "Authorized" if it
+   is turned on. It is not needed for meta-tag verification.
+3. **Age treatment (children).** Calendars are family-friendly and may be
+   used by or with children. AdSense supports site-level child-directed
+   tagging in Search Console and a per-request
+   `data-tag-for-age-treatment` (1 = child, 2 = teen, 0 = none;
+   support.google.com/adsense/answer/3248194). We have not classified the
+   audience: the owner, with legal advice (e.g. COPPA, UK Age-Appropriate
+   Design Code), must decide.
+4. **Consent.** Personalized ads to EEA/UK (from 2024-01-16) and Switzerland
+   (from 2024-07-31) need a Google-certified CMP integrated with IAB TCF
+   (support.google.com/adsense/answer/13554116). Decide on a CMP (Google's
+   own "Privacy & messaging" is certified), or explicitly serve only
+   non-personalized/limited ads.
+5. **Personalization stance, privacy policy and CSP.** Choose
+   non-personalized as the default, update the privacy policy, and allow
+   Google's ad domains in the Content Security Policy only when serving
+   starts.
+6. **Ad unit.** Create one Responsive display ad unit in AdSense (not Auto
+   ads) and record its slot ID.
+
+**Where live serving would plug in** (after those decisions; not built):
+replace the preview inside `SharedAdSlot`
+(`artifacts/advent-calendar-prototype/src/lib/adSlotPreview.ts`) with
+Google's ad unit code from support.google.com/adsense/answer/9183460:
+`<ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-…"
+data-ad-slot="…" data-ad-format="auto" data-full-width-responsive="true">`,
+the `adsbygoogle.js?client=ca-pub-…` loader, and
+`(adsbygoogle = window.adsbygoogle || []).push({})`. Load it only after
+consent, with the chosen age tag, on the share overview only. Add a "live"
+mode only then.
+
 ## Future design note: caching similar generated content
 
 > **FUTURE — NOT IMPLEMENTED. Do not build until Christopher approves the

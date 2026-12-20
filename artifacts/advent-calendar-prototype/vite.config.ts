@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 
 import runtimeErrorOverlay from '@replit/vite-plugin-runtime-error-modal';
+import { adsenseVerificationPlugin } from './src/lib/adsense.ts';
 
 const rawPort = process.env.PORT;
 
@@ -33,6 +34,9 @@ export default defineConfig({
     react(),
     tailwindcss(),
     runtimeErrorOverlay(),
+    // AdSense site verification (meta tag, optional ads.txt). Adds nothing
+    // unless ADSENSE_PUBLISHER_ID is set; never loads Google's script.
+    adsenseVerificationPlugin(process.env),
     ...(process.env.NODE_ENV !== 'production' &&
     process.env.REPL_ID !== undefined
       ? [

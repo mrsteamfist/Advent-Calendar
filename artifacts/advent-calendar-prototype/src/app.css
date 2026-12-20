@@ -373,3 +373,8 @@ button.day-tile { cursor:pointer; }
 .sponsor-label { display:inline-block;margin-bottom:4px;color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase; }
 .sponsor-text { margin:0;color:var(--deep);font-size:13px;line-height:1.45;overflow-wrap:anywhere; }
 .sponsor-text a { color:var(--green);text-decoration:underline; }
+
+/* Planned AdSense slot under the shared overview: inert preview only. */
+.ad-slot { margin:16px 0 6px;padding:14px;border:1px dashed var(--line);border-radius:10px;background:#faf7ef;max-width:728px;min-height:90px; }
+.ad-slot-label { display:inline-block;margin-bottom:4px;color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase; }
+.ad-slot-text { margin:0;color:var(--muted);font-size:12px;line-height:1.45; }

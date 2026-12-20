@@ -7,6 +7,11 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import { calendarTypeLabel, INSPIRE_DESCRIPTION } from '@/lib/calendarTypes';
+import { adSlotMode } from '@/lib/adsense';
+import { SharedAdSlot } from '@/lib/adSlotPreview';
+
+/** Build-time: "preview" shows the inert ad placeholder; anything else, nothing. */
+const AD_SLOT_MODE = adSlotMode(import.meta.env.VITE_ADSENSE_SLOT);
 import { sponsorDisplay, type SponsorData } from '@/lib/sponsor';
 import { calendarProgress, dayView, needsEveryPicture, type DayInput, type DayView } from '@/lib/dayView';
 import './app.css';
@@ -953,6 +958,7 @@ function SharedCalendarPage() {
     </div>
     <p className="small-muted" style={{ textAlign: 'left' }}>This page is public. Locked-day content is not sent to the browser.</p>
     <SponsorSlot sponsor={calendar.sponsor} />
+    <SharedAdSlot mode={AD_SLOT_MODE} />
   </main></Shell>;
 }
 
