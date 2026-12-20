@@ -135,38 +135,34 @@ Status labels used below:
   page makes no extra request. There is no ad network, tracking or
   monetization; see the product design's "Sponsor slot" for the provider
   plug-in point and the privacy/consent review needed first.
-- **Google AdSense preparation (2026-12-20), off by default.** Verification
-  meta tag, optional ads.txt and an inert preview of one slot on the shared
-  overview; no Google script, no live ads. Product details and owner
-  decisions: product design, "Google AdSense". These settings are
-  **build-time** (Vite), so set them where the production build runs (the
-  Replit deployment's environment or secrets) and rebuild:
+- **Google AdSense (2026-12-20): verification, preview, and gated live
+  unit; off by default.** Details, blockers and owner decisions: product
+  design, "Google AdSense". All settings are **build-time** (Vite): set
+  them in the Replit deployment's environment/secrets, then rebuild and
+  republish. The publisher ID is never in the repo.
 
   | Setting | Values | Effect |
   | --- | --- | --- |
-  | `ADSENSE_PUBLISHER_ID` | `ca-pub-` + 16 digits (or `pub-…`) | Adds the `google-adsense-account` meta tag to `index.html`. A malformed value fails the build |
-  | `ADSENSE_ADS_TXT` | `on` / `off` (default) | `on` emits `/ads.txt` (needs the ID) |
-  | `VITE_ADSENSE_SLOT` | `preview` / unset (default) | `preview` shows the inert placeholder on the share overview |
+  | `ADSENSE_PUBLISHER_ID` | `ca-pub-` + 16 digits | Adds the `google-adsense-account` meta tag and supplies the ad client. A malformed value fails the build |
+  | `ADSENSE_ADS_TXT` | `on` / `off` (default) | Optional `/ads.txt` |
+  | `VITE_ADSENSE_SLOT` | `off` (default) / `preview` / `live` | The share-overview slot |
+  | `VITE_ADSENSE_AD_SLOT_ID` | 10 digits | Real ad unit ID (live only) |
+  | `VITE_ADSENSE_SITE_APPROVED` | `yes` | Owner confirms Google approval (live only) |
+  | `VITE_ADSENSE_AGE_TREATMENT` | `child` / `teen` / `none` | Owner decision; Google's age tag (live only) |
+  | `VITE_ADSENSE_CONSENT` | `tcf` | Requires a certified TCF CMP on the page at runtime (live only) |
 
-  Code: `artifacts/advent-calendar-prototype/src/lib/adsense.ts` (validation,
-  tag, ads.txt, Vite plugin in `vite.config.ts`) and
-  `src/lib/adSlotPreview.ts`. Tests: `src/lib/adsense.test.ts` and
-  `src/lib/adSlotPreview.test.ts` (off by default, exact formats, no Google
-  code, single placement).
+  Build: `pnpm --filter @workspace/advent-calendar-prototype run build`
+  (Replit's production build for the web artifact). Tests: `pnpm --filter
+  @workspace/advent-calendar-prototype test` (gates, consent, load/dedup,
+  mocked allowed path, render, single placement; no network).
 
-  **Deploy (owner, after approval steps).** Add the site in AdSense, set
-  `ADSENSE_PUBLISHER_ID` (ads.txt stays off for now; it is optional, and
-  `<name>.replit.app` can serve it because `replit.app` is on the Public
-  Suffix List), rebuild and redeploy, confirm
-  `view-source:https://<domain>/` shows the meta tag, then choose **Meta
-  tag** in AdSense and click Verify. The three verification methods are
-  alternatives; only one is needed. Live ads and Auto ads stay off. The
-  production server serves `dist/public` statically, so `/ads.txt` comes
-  from the build. Without it, `/ads.txt` falls through to `index.html`
-  (a "soft 404").
-  **Rollback.** Unset the variables and rebuild/redeploy, or revert the
-  commit. Google advises not removing a correct ads.txt once AdSense uses
-  it, and keeping verification in place while the site is in AdSense.
+  **Deploy (meta tag now):** set `ADSENSE_PUBLISHER_ID`, republish, confirm
+  the tag with `curl -s https://<site>/ | grep google-adsense-account`,
+  then choose Meta tag and click Verify in AdSense. **Live (later):** after
+  approval, with an ad unit ID, the age decision and a CMP added, set the
+  live settings and republish. **Rollback:** set `VITE_ADSENSE_SLOT=off`
+  (or unset it) and republish, or revert the commit. Keep the meta tag (and
+  any correct ads.txt) in place while the site is in AdSense.
 - **Future (not implemented):** caching similar generated content. See the
   product design's "Future design note"; it waits on Christopher's approval.
 - **Later phases:** AI images and object storage, theme thumbnails, saved

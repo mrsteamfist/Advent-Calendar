@@ -295,75 +295,78 @@ Policy widened only for that provider. Nothing of the kind exists today.
 - **Data.** No viewer data, share tokens or calendar content may go to an
   ad provider. Update the privacy policy before turning anything on.
 
-## Google AdSense (prepared, not serving)
+## Google AdSense (live code built, blocked until approved and configured)
 
-Added 2026-12-20 at Christopher's request: Google AdSense **publisher**
-monetization, with one manually placed responsive ad unit below the shared
-calendar overview. This is not Auto ads, and it is not Google Ads
-(advertising our own app). **No real ads serve, and no Google script loads.**
-What exists is verification plumbing and an inert preview. Nothing here
-uses viewer data or personalization.
+Christopher's request (2026-12-20): Google AdSense **publisher**
+monetization with one manually placed responsive ad unit below the shared
+calendar overview. This is not Auto ads, and not Google Ads (promoting the
+app). Nothing uses viewer data by default.
 
-**Built (all off by default):**
-- **Site verification meta tag.** With `ADSENSE_PUBLISHER_ID` set at build
-  time, the build adds
-  `<meta name="google-adsense-account" content="ca-pub-…">` to `<head>`.
-  AdSense lists three verification methods to choose from (AdSense code
-  snippet, ads.txt snippet, meta tag); any one is enough, and none of the
-  others is required (support.google.com/adsense/answer/12169212). **The meta
-  tag is the method chosen for now.** It needs no script. The ID is
-  validated; a malformed one fails the build.
-- **Optional ads.txt (off).** With `ADSENSE_ADS_TXT=on` as well, the build emits
-  `/ads.txt` containing exactly
-  `google.com, pub-…, DIRECT, f08c47fec0942fa0`
-  (support.google.com/adsense/answer/12171612).
-- **One slot, inert preview.** With `VITE_ADSENSE_SLOT=preview`, the shared
-  calendar overview shows a dashed placeholder labeled "Advertisement ·
-  preview", below the existing sponsor slot. It has no Google code, no
-  `<ins class="adsbygoogle">`, and no script, image, link or request. It is
-  never shown on other pages (day pages, dashboard, creator, sign-in).
-  Unset or any other value: nothing renders. There is no "live" mode.
-- The existing first-party sponsor slot is unchanged.
+**Blockers before any live ad can show:**
+1. **Google approval of the site.** AdSense currently reports "Cannot verify
+   your site" (see Verification below). After verification, request review
+   (Google says 2-4 weeks).
+2. **A real ad unit ID.** In AdSense, create one **Responsive display ad
+   unit** (not Auto ads) and copy its 10-digit `data-ad-slot` ID.
+3. **Owner decisions:** age treatment (children), and a certified TCF
+   consent tool (CMP) on the site; see "Gates" below.
 
-**Why serving stops here.** Showing real ads needs things only the owner
-can decide or do:
-1. **Google approval of the site.** Add the site in AdSense, verify it, and
-   request review (Google says 2-4 weeks).
-2. **ads.txt (optional, later).** Google crawls ads.txt from the root
-   domain (support.google.com/adsense/answer/7679060). `replit.app` is on
-   the Public Suffix List, so the app's own `<name>.replit.app` host is its
-   registrable domain. ads.txt can be served there, and no custom domain is
-   required for it. Confirm in AdSense that it shows as "Authorized" if it
-   is turned on. It is not needed for meta-tag verification.
-3. **Age treatment (children).** Calendars are family-friendly and may be
-   used by or with children. AdSense supports site-level child-directed
-   tagging in Search Console and a per-request
-   `data-tag-for-age-treatment` (1 = child, 2 = teen, 0 = none;
-   support.google.com/adsense/answer/3248194). We have not classified the
-   audience: the owner, with legal advice (e.g. COPPA, UK Age-Appropriate
-   Design Code), must decide.
-4. **Consent.** Personalized ads to EEA/UK (from 2024-01-16) and Switzerland
-   (from 2024-07-31) need a Google-certified CMP integrated with IAB TCF
-   (support.google.com/adsense/answer/13554116). Decide on a CMP (Google's
-   own "Privacy & messaging" is certified), or explicitly serve only
-   non-personalized/limited ads.
-5. **Personalization stance, privacy policy and CSP.** Choose
-   non-personalized as the default, update the privacy policy, and allow
-   Google's ad domains in the Content Security Policy only when serving
-   starts.
-6. **Ad unit.** Create one Responsive display ad unit in AdSense (not Auto
-   ads) and record its slot ID.
+**Verification (meta tag).** With `ADSENSE_PUBLISHER_ID` set at build time,
+the build adds `<meta name="google-adsense-account" content="ca-pub-…">` to
+`<head>`. AdSense lists three verification methods to choose from (code
+snippet, ads.txt snippet, meta tag); one is enough
+(support.google.com/adsense/answer/12169212). **The meta tag is the method
+chosen.** If Google's last check found neither the tag nor the script, the
+production build almost certainly ran without `ADSENSE_PUBLISHER_ID`. It is
+read at **build** time, so it must be set in the Replit deployment's
+environment/secrets before publishing, and the site republished. Check with
+`curl -s https://<site>/ | grep google-adsense-account`, then click Verify.
+Optional ads.txt (`ADSENSE_ADS_TXT=on`) works on `<name>.replit.app`,
+because `replit.app` is on the Public Suffix List; it is off for now.
 
-**Where live serving would plug in** (after those decisions; not built):
-replace the preview inside `SharedAdSlot`
-(`artifacts/advent-calendar-prototype/src/lib/adSlotPreview.ts`) with
-Google's ad unit code from support.google.com/adsense/answer/9183460:
-`<ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-…"
-data-ad-slot="…" data-ad-format="auto" data-full-width-responsive="true">`,
-the `adsbygoogle.js?client=ca-pub-…` loader, and
-`(adsbygoogle = window.adsbygoogle || []).push({})`. Load it only after
-consent, with the chosen age tag, on the share overview only. Add a "live"
-mode only then.
+**The slot** (`VITE_ADSENSE_SLOT`) sits on the shared calendar overview only,
+below the unchanged first-party sponsor slot:
+- unset/`off` (default): nothing.
+- `preview`: an inert, labeled placeholder; no Google code or request.
+- `live`: Google's responsive unit
+  (`<ins class="adsbygoogle" style="display:block" data-ad-client
+  data-ad-slot data-ad-format="auto" data-full-width-responsive="true"
+  data-tag-for-age-treatment>`, support.google.com/adsense/answer/9183460),
+  rendered only if every gate passes.
+
+**Gates for live serving (fail closed).** All are required; any missing or
+invalid value renders nothing and loads nothing:
+- `VITE_ADSENSE_SLOT=live`: owner opt-in.
+- `ADSENSE_PUBLISHER_ID`: validated `ca-pub-` + 16 digits, the same value
+  as the meta tag; never hardcoded.
+- `VITE_ADSENSE_AD_SLOT_ID`: the real 10-digit ad unit ID.
+- `VITE_ADSENSE_SITE_APPROVED=yes`: the owner confirms Google approved the
+  site (we can't query AdSense).
+- `VITE_ADSENSE_AGE_TREATMENT`: `child` | `teen` | `none`, mapped to Google's
+  `data-tag-for-age-treatment` 1/2/0
+  (support.google.com/adsense/answer/3248194). **This is an owner/legal
+  decision; we have not classified the audience.**
+- `VITE_ADSENSE_CONSENT=tcf`: the only supported consent mode.
+- **At runtime, real consent:** a certified IAB TCF v2 CMP on the page
+  (`window.__tcfapi`) must report that GDPR doesn't apply, or consent to
+  purpose 1, after the stored choice loads or the user acts. No CMP, no
+  answer within 10 seconds, or a refusal: nothing loads. There is no
+  fallback. **No CMP is installed yet, so live ads stay blocked even with
+  every setting filled in.** Choosing and adding one is an owner decision.
+  Google requires a certified CMP for personalized ads in the EEA, UK and
+  Switzerland (support.google.com/adsense/answer/13554116).
+
+Only after all of that does the page add Google's official async loader
+(`adsbygoogle.js?client=ca-pub-…`, `crossorigin="anonymous"`, once) and
+`(adsbygoogle = window.adsbygoogle || []).push({})` (once per unit). Code:
+`src/lib/adsense.ts` (gates), `src/lib/adsenseLoader.ts` (consent, loader,
+request), `src/lib/adSlotPreview.ts` (`SharedAdSlot`).
+
+**Owner settings in AdSense:** keep **Auto ads off** for the site (the same
+script can place Auto ads if they're enabled in the account). Use one
+manual Responsive display unit. Once the script has loaded on the share
+page it stays loaded while the visitor navigates the app; with Auto ads off,
+no other ads are requested.
 
 ## Future design note: caching similar generated content
 

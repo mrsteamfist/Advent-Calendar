@@ -7,11 +7,16 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import { calendarTypeLabel, INSPIRE_DESCRIPTION } from '@/lib/calendarTypes';
-import { adSlotMode } from '@/lib/adsense';
+import { adSlotMode, liveAdConfig } from '@/lib/adsense';
 import { SharedAdSlot } from '@/lib/adSlotPreview';
 
-/** Build-time: "preview" shows the inert ad placeholder; anything else, nothing. */
+/**
+ * Build-time AdSense settings (Replit env): "preview" shows the inert
+ * placeholder; "live" shows the real unit only if every gate passes
+ * (see lib/adsense.ts liveAdConfig); anything else shows nothing.
+ */
 const AD_SLOT_MODE = adSlotMode(import.meta.env.VITE_ADSENSE_SLOT);
+const LIVE_AD = liveAdConfig(import.meta.env);
 import { sponsorDisplay, type SponsorData } from '@/lib/sponsor';
 import { calendarProgress, dayView, needsEveryPicture, type DayInput, type DayView } from '@/lib/dayView';
 import './app.css';
@@ -958,7 +963,7 @@ function SharedCalendarPage() {
     </div>
     <p className="small-muted" style={{ textAlign: 'left' }}>This page is public. Locked-day content is not sent to the browser.</p>
     <SponsorSlot sponsor={calendar.sponsor} />
-    <SharedAdSlot mode={AD_SLOT_MODE} />
+    <SharedAdSlot mode={AD_SLOT_MODE} live={LIVE_AD} />
   </main></Shell>;
 }
 
