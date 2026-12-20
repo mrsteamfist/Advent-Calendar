@@ -411,6 +411,9 @@ importers:
       pino-http:
         specifier: ^10.5.0
         version: 10.5.0
+      stripe:
+        specifier: 23.4.0
+        version: 23.4.0(@types/node@25.9.12)
     devDependencies:
       '@electric-sql/pglite':
         specifier: ^0.6.3
@@ -3283,6 +3286,15 @@ packages:
     resolution: {integrity: sha512-ErcwpJBYr8EfX/Br7JauOIGXoRE92w0hVtuS9j92UFgbATxA+WRSIZksSUDzEeItfWB/0QCEprTZT55RSINUHQ==}
     engines: {node: '>=22'}
 
+  stripe@23.4.0:
+    resolution: {integrity: sha512-9TCSxe0M1pQheiq1CwF0at7AOLZn3FWQma5KOk3k239jNZRMbknTsMeNPQO2xCxXEzDAoYn9LNznScfroZq91A==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@types/node': '>=20'
+    peerDependenciesMeta:
+      '@types/node':
+        optional: true
+
   tabbable@6.5.3:
     resolution: {integrity: sha512-j4SIctxVKG30ZFqT+NETm1f6NS5fiE6WGCXvwvwnUTKB1GptoRzY1oHbBroG2B7aAalbCOVwXZouUXqgbwnEAQ==}
 
@@ -5943,6 +5955,10 @@ snapshots:
   strip-final-newline@4.0.0: {}
 
   strip-json-comments@5.1.0: {}
+
+  stripe@23.4.0(@types/node@25.9.12):
+    optionalDependencies:
+      '@types/node': 25.9.12
 
   tabbable@6.5.3: {}
 

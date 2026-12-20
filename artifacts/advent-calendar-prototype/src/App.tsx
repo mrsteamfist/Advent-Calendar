@@ -9,6 +9,7 @@ import NotFound from '@/pages/not-found';
 import { calendarTypeLabel, INSPIRE_DESCRIPTION } from '@/lib/calendarTypes';
 import { adSlotMode, liveAdConfig } from '@/lib/adsense';
 import { SharedAdSlot } from '@/lib/adSlotPreview';
+import { BillingSection } from '@/components/billing-section';
 
 /**
  * Build-time AdSense settings (Replit env): "preview" shows the inert
@@ -446,6 +447,7 @@ function Dashboard() {
         {calendar.shareToken && <div className="calendar-share-actions"><CopyShareLinkButton shareToken={calendar.shareToken} label="Copy share link" /><a className="text-link calendar-share-link" href={`/share/${calendar.shareToken}`} data-testid={`link-share-${calendar.id}`}>Open public page <ArrowRight size={14} /></a></div>}
       </div>)}</div> : <div className="empty-state"><strong>No calendars yet.</strong><br />Make your first calendar, 12 or 24 days long. It’s saved to your account.</div>}
     </section>
+    <BillingSection />
     <section className="shared-section" aria-labelledby="shared-heading">
       <div className="section-head"><div><p className="eyebrow">A little kindness, passed along</p><h2 id="shared-heading">Shared with you</h2><p className="section-intro">Shared calendars open straight from their link; no account needed.</p></div><span className="shared-count"><Users size={14} /> Link access</span></div>
       <div className="empty-state">When someone shares a calendar link, open it to view the same published calendar they created.</div>

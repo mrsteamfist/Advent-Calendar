@@ -111,6 +111,12 @@
 .text-link { display:inline-flex;align-items:center;gap:7px;margin-top:18px;color:#516d54;font-size:11px;font-weight:800; }
 .bottom-note { display:flex;align-items:center;gap:13px;padding:15px 18px;border-radius:9px;background:#f0ebdf;color:#768073;font-size:11px; }
 .bottom-note strong { color:#45614a; }
+.billing-card { margin-bottom:28px;padding:22px 24px;border:1px solid #ded8ca;border-radius:12px;background:#fffdf7; }
+.billing-card h2 { margin:4px 0 8px; }
+.billing-terms { margin:10px 0 16px;padding-left:18px;color:var(--muted);font-size:11px;line-height:1.6; }
+.billing-actions { display:flex;flex-wrap:wrap;gap:10px; }
+.billing-notice { padding:10px 12px;border-radius:8px;background:#eef4ea;color:#45614a;font-size:11px; }
+.btn.btn-quiet { background:transparent;border:1px solid #ded8ca;color:#45614a!important; }
 .guide-back { display:inline-flex;align-items:center;gap:8px;margin-bottom:25px;color:var(--muted);font-size:11px;font-weight:800; }
 .guide-grid { display:grid;grid-template-columns:minmax(0,1fr) 350px;align-items:start;gap:36px; }
 .guide-title { max-width:700px; }

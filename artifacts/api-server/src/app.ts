@@ -9,6 +9,7 @@ import pinoHttp from "pino-http";
 import { clerkMiddleware } from "@clerk/express";
 import { publishableKeyFromHost } from "@clerk/shared/keys";
 import router from "./routes";
+import { billingWebhook } from "./routes/billing";
 import { logger } from "./lib/logger";
 import { sendError } from "./lib/http";
 import {
@@ -44,6 +45,9 @@ app.use(
 app.use(CLERK_PROXY_PATH, clerkProxyMiddleware());
 
 app.use(cors({ credentials: true, origin: true }));
+// Stripe signs the raw body, so this must come before the JSON parser.
+// Off (404) unless billing is enabled; see routes/billing.ts.
+app.post("/api/billing/webhook", ...billingWebhook);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 if (process.env.NODE_ENV === "test") {

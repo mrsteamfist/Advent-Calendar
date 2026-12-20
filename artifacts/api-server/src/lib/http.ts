@@ -29,6 +29,8 @@ export type ErrorCode =
   | "generation_in_progress"
   | "preview_not_available"
   | "auth_unavailable"
+  | "subscription_exists"
+  | "billing_unavailable"
   | "internal_error";
 
 export function sendError(
