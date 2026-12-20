@@ -1,7 +1,8 @@
 import { Router, type IRouter } from "express";
-import { and, count, desc, eq, isNull } from "drizzle-orm";
+import { and, count, eq, isNull } from "drizzle-orm";
 import { GetMeResponse } from "@workspace/api-zod";
-import { calendarsTable, db, generationEventsTable } from "@workspace/db";
+import { calendarsTable, db } from "@workspace/db";
+import { lastCountedCreationAt } from "../lib/allowance.ts";
 import { requireAuth } from "../lib/clerkAuth";
 import {
   checkCreateEligibility,
@@ -19,12 +20,6 @@ router.get("/me", requireAuth, async (req, res) => {
     typeof claims?.lastName === "string" ? claims.lastName : "";
   const displayName = `${firstName} ${lastName}`.trim();
   const now = new Date();
-  const [last] = await db
-    .select({ createdAt: generationEventsTable.createdAt })
-    .from(generationEventsTable)
-    .where(eq(generationEventsTable.userId, user.id))
-    .orderBy(desc(generationEventsTable.createdAt))
-    .limit(1);
   const [{ active }] = await db
     .select({ active: count() })
     .from(calendarsTable)
@@ -35,7 +30,7 @@ router.get("/me", requireAuth, async (req, res) => {
       ),
     );
 
-  const lastGenerationAt = last?.createdAt ?? null;
+  const lastGenerationAt = await lastCountedCreationAt(db, user.id);
   const eligibility = checkCreateEligibility({
     plan: user.plan,
     activeOwnedCount: Number(active),

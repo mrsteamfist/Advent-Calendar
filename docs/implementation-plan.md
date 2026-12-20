@@ -171,8 +171,9 @@ Status labels used below:
 - **Proposed rule added:** publishing requires all 24 days to have content
   (`incomplete_days`). Change it in `routes/calendars.ts` if the product
   decides otherwise.
-- **Free-plan replacement:** a free user replaces a calendar by deleting the
-  current one, then creating a new one once the 25-day window has passed.
+- **Free allowance (owner decision, 2026-12-20):** one free calendar every
+  25 days per account, 12 or 24 days alike, counted from the last calendar
+  kept; no cap on calendars kept, and deleting does not reset it. See 3.3.
 
 ## 1. Where the repo stands today
 
@@ -305,9 +306,21 @@ All of these must be enforced in the API, not only in the UI:
 
 1. **Published calendars are immutable.** Reject any edit or regeneration once
    `status = 'published'`.
-2. **Free plan: one owned calendar at a time.**
-3. **Free plan: one generation per 25 days**, counted from calendar creation
-   (Confirmed). See 4.4 for why this is tracked in its own table.
+2. ~~Free plan: one owned calendar at a time.~~ Dropped (2026-12-20): a
+   free account keeps every calendar it has made.
+3. **Free plan: one calendar per rolling 25 days** (Confirmed 2026-12-20),
+   whether 12 or 24 days, counted from the last calendar the account
+   created. A calendar is counted once, when its owner keeps the Day 1
+   preview (`POST /calendars/:id/generate`), by inserting its
+   `generation_events` row. Creating a draft, previews, failed or abandoned
+   previews, and retries of a counted calendar never count. While the
+   allowance is used, `POST /calendars`, keeping an uncounted draft, and a
+   new preview of an uncounted draft return 403 `generation_interval` with
+   `nextEligibleAt`. Each of these runs in one transaction that first takes
+   `pg_advisory_xact_lock(hashtext(user_id))`, so concurrent requests for an
+   account are serialized. Code: `api-server/src/lib/allowance.ts`; limits:
+   `ACTIVE_PLAN_LIMITS` in `rules.ts`. See 4.4 for why this is tracked in
+   its own table.
 4. **Day availability.** The share endpoint must return content **only for
    days that are unlocked**. Locked days return day number and state but no
    title, body or image. The share link is public, so anything sent to the
@@ -398,12 +411,13 @@ types in `artifacts/advent-calendar-prototype/src/App.tsx` (`Calendar`,
 | `id` | uuid PK | |
 | `user_id` | FK → users | |
 | `calendar_id` | uuid, nullable, **no FK cascade** | |
-| `created_at` | timestamptz | Start of the 25-day window |
+| `created_at` | timestamptz | Start of the 25-day window (set by the API's clock) |
 
-Keep this separate from `calendars` so that deleting a calendar does not
-erase the free-plan timer. Whether deleting does reset the timer is an open
-decision. **Default (open):** it does not reset, so the 25-day check reads
-this table, not `calendars`.
+One row per counted calendar, written when its preview is kept. Keep this
+separate from `calendars` so that deleting a calendar does not erase the
+free-plan timer. **Decided (2026-12-20):** deleting does not reset it, so the
+25-day check reads this table, not `calendars`. Rows written before that date
+were recorded when a draft was created; they still count from that time.
 
 ### 4.5 Deletion
 

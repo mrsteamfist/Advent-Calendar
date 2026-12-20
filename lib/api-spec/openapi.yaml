@@ -67,8 +67,11 @@ paths:
       tags: [calendars]
       summary: Create a draft calendar
       description: >
-        Enforces plan limits. Free accounts may own one calendar at a time and
-        create one every 25 days, counted from creation.
+        Free accounts can create one calendar every 25 days, whether it has 12
+        or 24 days, counted from the last calendar they created (kept, see
+        POST /calendars/{calendarId}/generate). Making this draft and its Day 1
+        preview doesn't count; a blocked account gets 403 generation_interval
+        with nextEligibleAt. Calendars already made stay available.
       requestBody:
         required: true
         content:
@@ -87,11 +90,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Plan limit reached; offer an upgrade
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/AllowanceUsed"
         "422":
           $ref: "#/components/responses/ContentBlocked"
 
@@ -164,7 +163,8 @@ paths:
         still at the preview stage (no day other than Day 1 has content). New
         calendars start their first preview automatically. Poll
         GET /calendars/{calendarId} until generationStatus is no longer
-        "previewing".
+        "previewing". For a calendar that isn't counted yet, refused with 403
+        generation_interval while the account's free allowance is used.
       responses:
         "202":
           description: Preview running
@@ -174,6 +174,8 @@ paths:
                 $ref: "#/components/schemas/CalendarDetail"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AllowanceUsed"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -190,7 +192,10 @@ paths:
         Accepts the Day 1 preview and generates all remaining empty days (also
         retries after a failed run). Poll GET /calendars/{calendarId} until
         generationStatus is no longer "generating". Refused while a preview
-        is being written.
+        is being written. Keeping the preview is what counts a free calendar,
+        once per calendar: retries and repeat requests never count again. If
+        the calendar isn't counted yet and the account's free allowance is
+        used, refused with 403 generation_interval.
       responses:
         "202":
           description: Generation running
@@ -200,6 +205,8 @@ paths:
                 $ref: "#/components/schemas/CalendarDetail"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AllowanceUsed"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -344,6 +351,15 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    AllowanceUsed:
+      description: >
+        The account's free allowance (one calendar every 25 days) is used:
+        error generation_interval, with nextEligibleAt for when the account
+        can create its next calendar.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
     Conflict:
       description: >
         The calendar can't do this now: it is published, a preview or full
@@ -445,9 +461,8 @@ components:
             - type: "null"
         nextEligibleGenerationAt:
           description: >
-            End of the free 25-day generation interval, or null if it is not
-            running. Null does not mean the user can create: a free user may
-            still be blocked by owning a calendar (see canCreateCalendar).
+            When the account can create its next free calendar (25 days after
+            the last calendar it created), or null if it can create one now.
           type: [string, "null"]
           format: date-time
       required: [id, displayName, email, profileImageUrl, plan, canCreateCalendar, createBlockedReason, nextEligibleGenerationAt]

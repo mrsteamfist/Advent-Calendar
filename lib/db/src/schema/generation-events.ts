@@ -2,9 +2,10 @@ import { index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { usersTable } from "./users";
 
 /**
- * One row per calendar creation. The free plan's 25-day interval is measured
- * from these rows, not from `calendars`, so deleting a calendar does not
- * erase the timer. `calendarId` deliberately has no foreign key.
+ * One row per counted calendar, written when its owner keeps the Day 1
+ * preview (api-server/src/lib/allowance.ts). The free plan's 25-day interval
+ * is measured from these rows, not from `calendars`, so deleting a calendar
+ * does not erase the timer. `calendarId` deliberately has no foreign key.
  */
 export const generationEventsTable = pgTable(
   "generation_events",

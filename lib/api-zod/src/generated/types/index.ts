@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 
+export * from './allowanceUsedResponse';
 export * from './artMode';
 export * from './badRequestResponse';
 export * from './calendarDay';

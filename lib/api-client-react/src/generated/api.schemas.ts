@@ -90,7 +90,7 @@ export interface CurrentUser {
   /** Why creating is blocked; null when canCreateCalendar is true. */
   createBlockedReason: CurrentUserCreateBlockedReason;
   /**
-     * End of the free 25-day generation interval, or null if it is not running. Null does not mean the user can create: a free user may still be blocked by owning a calendar (see canCreateCalendar).
+     * When the account can create its next free calendar (25 days after the last calendar it created), or null if it can create one now.
      * @nullable
      */
   nextEligibleGenerationAt: string | null;
@@ -340,6 +340,11 @@ export type NotFoundResponse = ErrorResponse;
  * The calendar is published and cannot be changed
  */
 export type PublishedResponse = ErrorResponse;
+
+/**
+ * The account's free allowance (one calendar every 25 days) is used: error generation_interval, with nextEligibleAt for when the account can create its next calendar.
+ */
+export type AllowanceUsedResponse = ErrorResponse;
 
 /**
  * The calendar can't do this now: it is published, a preview or full generation is running, or it is past the preview stage

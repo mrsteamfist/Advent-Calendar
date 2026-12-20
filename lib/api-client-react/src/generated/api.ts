@@ -25,6 +25,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AllowanceUsedResponse,
   BadRequestResponse,
   CalendarDetail,
   CalendarSummary,
@@ -32,7 +33,6 @@ import type {
   ContentBlockedResponse,
   CreateCalendarRequest,
   CurrentUser,
-  ErrorResponse,
   HealthStatus,
   NotFoundResponse,
   PublishCalendarRequest,
@@ -414,7 +414,7 @@ export const getCreateCalendarUrl = () => {
 }
 
 /**
- * Enforces plan limits. Free accounts may own one calendar at a time and create one every 25 days, counted from creation.
+ * Free accounts can create one calendar every 25 days, whether it has 12 or 24 days, counted from the last calendar they created (kept, see POST /calendars/{calendarId}/generate). Making this draft and its Day 1 preview doesn't count; a blocked account gets 403 generation_interval with nextEligibleAt. Calendars already made stay available.
  * @summary Create a draft calendar
  */
 export const createCalendar = async (createCalendarRequest: CreateCalendarRequest, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
@@ -434,7 +434,7 @@ export const createCalendar = async (createCalendarRequest: CreateCalendarReques
 
 export const getCreateCalendarMutationKey = () => ['createCalendar'] as const;
 
-export const getCreateCalendarMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | ContentBlockedResponse>,
+export const getCreateCalendarMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | AllowanceUsedResponse | ContentBlockedResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCalendar>>, TError,CreateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createCalendar>>, TError,CreateCalendarMutationVariables, TContext> => {
 
@@ -463,14 +463,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateCalendarMutationResult = NonNullable<Awaited<ReturnType<typeof createCalendar>>>
     export type CreateCalendarMutationBody = BodyType<CreateCalendarRequest>
-    export type CreateCalendarMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | ContentBlockedResponse>
+    export type CreateCalendarMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | AllowanceUsedResponse | ContentBlockedResponse>
     export type CreateCalendarMutationVariables = {data: BodyType<CreateCalendarRequest>}
 
     /**
- * Enforces plan limits. Free accounts may own one calendar at a time and create one every 25 days, counted from creation.
+ * Free accounts can create one calendar every 25 days, whether it has 12 or 24 days, counted from the last calendar they created (kept, see POST /calendars/{calendarId}/generate). Making this draft and its Day 1 preview doesn't count; a blocked account gets 403 generation_interval with nextEligibleAt. Calendars already made stay available.
  * @summary Create a draft calendar
  */
-export const useCreateCalendar = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ErrorResponse | ContentBlockedResponse>,
+export const useCreateCalendar = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | AllowanceUsedResponse | ContentBlockedResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCalendar>>, TError,CreateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createCalendar>>,
@@ -736,7 +736,7 @@ export const getPreviewCalendarUrl = (calendarId: string,) => {
 }
 
 /**
- * Clears Day 1 and generates a fresh preview. Only while the calendar is still at the preview stage (no day other than Day 1 has content). New calendars start their first preview automatically. Poll GET /calendars/{calendarId} until generationStatus is no longer "previewing".
+ * Clears Day 1 and generates a fresh preview. Only while the calendar is still at the preview stage (no day other than Day 1 has content). New calendars start their first preview automatically. Poll GET /calendars/{calendarId} until generationStatus is no longer "previewing". For a calendar that isn't counted yet, refused with 403 generation_interval while the account's free allowance is used.
  * @summary Write a new Day 1 preview (text and image) in the background
  */
 export const previewCalendar = async (calendarId: string, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
@@ -756,7 +756,7 @@ export const previewCalendar = async (calendarId: string, options?: Parameters<t
 
 export const getPreviewCalendarMutationKey = () => ['previewCalendar'] as const;
 
-export const getPreviewCalendarMutationOptions = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>,
+export const getPreviewCalendarMutationOptions = <TError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewCalendar>>, TError,PreviewCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof previewCalendar>>, TError,PreviewCalendarMutationVariables, TContext> => {
 
@@ -785,14 +785,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type PreviewCalendarMutationResult = NonNullable<Awaited<ReturnType<typeof previewCalendar>>>
 
-    export type PreviewCalendarMutationError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>
+    export type PreviewCalendarMutationError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>
     export type PreviewCalendarMutationVariables = {calendarId: string}
 
     /**
- * Clears Day 1 and generates a fresh preview. Only while the calendar is still at the preview stage (no day other than Day 1 has content). New calendars start their first preview automatically. Poll GET /calendars/{calendarId} until generationStatus is no longer "previewing".
+ * Clears Day 1 and generates a fresh preview. Only while the calendar is still at the preview stage (no day other than Day 1 has content). New calendars start their first preview automatically. Poll GET /calendars/{calendarId} until generationStatus is no longer "previewing". For a calendar that isn't counted yet, refused with 403 generation_interval while the account's free allowance is used.
  * @summary Write a new Day 1 preview (text and image) in the background
  */
-export const usePreviewCalendar = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>,
+export const usePreviewCalendar = <TError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewCalendar>>, TError,PreviewCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof previewCalendar>>,
@@ -812,7 +812,7 @@ export const getGenerateCalendarUrl = (calendarId: string,) => {
 }
 
 /**
- * Accepts the Day 1 preview and generates all remaining empty days (also retries after a failed run). Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Refused while a preview is being written.
+ * Accepts the Day 1 preview and generates all remaining empty days (also retries after a failed run). Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Refused while a preview is being written. Keeping the preview is what counts a free calendar, once per calendar: retries and repeat requests never count again. If the calendar isn't counted yet and the account's free allowance is used, refused with 403 generation_interval.
  * @summary Generate every empty day in the background with AI and safety moderation
  */
 export const generateCalendar = async (calendarId: string, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
@@ -832,7 +832,7 @@ export const generateCalendar = async (calendarId: string, options?: Parameters<
 
 export const getGenerateCalendarMutationKey = () => ['generateCalendar'] as const;
 
-export const getGenerateCalendarMutationOptions = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>,
+export const getGenerateCalendarMutationOptions = <TError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCalendar>>, TError,GenerateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof generateCalendar>>, TError,GenerateCalendarMutationVariables, TContext> => {
 
@@ -861,14 +861,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type GenerateCalendarMutationResult = NonNullable<Awaited<ReturnType<typeof generateCalendar>>>
 
-    export type GenerateCalendarMutationError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>
+    export type GenerateCalendarMutationError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>
     export type GenerateCalendarMutationVariables = {calendarId: string}
 
     /**
- * Accepts the Day 1 preview and generates all remaining empty days (also retries after a failed run). Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Refused while a preview is being written.
+ * Accepts the Day 1 preview and generates all remaining empty days (also retries after a failed run). Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Refused while a preview is being written. Keeping the preview is what counts a free calendar, once per calendar: retries and repeat requests never count again. If the calendar isn't counted yet and the account's free allowance is used, refused with 403 generation_interval.
  * @summary Generate every empty day in the background with AI and safety moderation
  */
-export const useGenerateCalendar = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>,
+export const useGenerateCalendar = <TError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCalendar>>, TError,GenerateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof generateCalendar>>,

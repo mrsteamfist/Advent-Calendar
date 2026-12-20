@@ -21,7 +21,7 @@ export interface CurrentUser {
   /** Why creating is blocked; null when canCreateCalendar is true. */
   createBlockedReason: CurrentUserCreateBlockedReason;
   /**
-     * End of the free 25-day generation interval, or null if it is not running. Null does not mean the user can create: a free user may still be blocked by owning a calendar (see canCreateCalendar).
+     * When the account can create its next free calendar (25 days after the last calendar it created), or null if it can create one now.
      * @nullable
      */
   nextEligibleGenerationAt: Date | null;

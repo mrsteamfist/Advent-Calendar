@@ -12,9 +12,12 @@
  * publish; owner isolation; deleting mid-run; 12- and 24-day calendars
  * (including rows from before the length choice); and all seven calendar
  * types' content, including a picture for every Art/Build day (retries,
- * restarts, rewrites, publish completeness and share privacy).
+ * restarts, rewrites, publish completeness and share privacy); and the free
+ * allowance of one calendar every 25 days (first and second calendars, both
+ * lengths, the exact boundary, previews that fail or are abandoned, retries,
+ * deletes, concurrent requests and account isolation).
  */
-import { after, before, describe, it } from "node:test";
+import { after, before, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
@@ -187,6 +190,19 @@ async function api(
   return { status: res.status, body: text ? JSON.parse(text) : {}, text };
 }
 
+/**
+ * Move an account's counted calendars 25 days into the past, as if the free
+ * allowance's interval had run out. For suites that make many calendars with
+ * one account and aren't about the allowance.
+ */
+async function letAllowanceInterval(userId: string | undefined) {
+  if (!userId) return;
+  await pglite.query(
+    "update generation_events set created_at = created_at - interval '25 days' where user_id = $1",
+    [userId],
+  );
+}
+
 function todayUtc(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -254,6 +270,8 @@ after(async () => {
 
 describe("end to end: preview, generate with AI, publish, share", () => {
   let owner: string;
+  // Not about the free allowance: each test may make another calendar.
+  beforeEach(() => letAllowanceInterval(owner));
   let other: string;
   let calendarId: string;
   let shareToken: string;
@@ -308,7 +326,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     assert.match(imagePrompts[0], /Generated title for day 1/);
     assert.match(imagePrompts[0], /No text, letters, numbers/);
 
-    // The calendar limit is off while testing (see ACTIVE_PLAN_LIMITS).
+    // A preview alone doesn't use the free allowance (see lib/allowance.ts).
     const after = await api("GET", "/me", { cookie: owner });
     assert.equal(after.body.canCreateCalendar, true);
     assert.equal(after.body.createBlockedReason, null);
@@ -863,6 +881,8 @@ describe("end to end: preview, generate with AI, publish, share", () => {
 
 describe("calendar length: 12 or 24 days", () => {
   let owner: string;
+  // Not about the free allowance: each test may make another calendar.
+  beforeEach(() => letAllowanceInterval(owner));
   let twelveId: string;
   const day = (detail: Json, n: number) =>
     detail.days.find((d: Json) => d.dayNumber === n);
@@ -1046,6 +1066,8 @@ describe("calendar length: 12 or 24 days", () => {
 
 describe("all seven calendar types", () => {
   let owner: string;
+  // Not about the free allowance: each test may make another calendar.
+  beforeEach(() => letAllowanceInterval(owner));
 
   /** Fields each type's days must carry (see lib/dayContent.ts). */
   const expected: Record<string, string[]> = {
@@ -1175,6 +1197,8 @@ describe("all seven calendar types", () => {
 
 describe("Art and Build pictures for every day", () => {
   let owner: string;
+  // Not about the free allowance: each test may make another calendar.
+  beforeEach(() => letAllowanceInterval(owner));
   const get = async (id: string) =>
     (await api("GET", `/calendars/${id}`, { cookie: owner })).body;
   const day = (detail: Json, n: number) =>
@@ -1431,4 +1455,269 @@ describe("Art and Build pictures for every day", () => {
     assert.ok(done.days.every((d: Json) => d.imageKey && d.title === `Old day ${d.dayNumber}`));
   });
 
+});
+
+describe("free allowance: one calendar every 25 days", () => {
+  const DAY_MS = 86_400_000;
+  const RULE =
+    "You can create one free calendar every 25 days, whether you choose 12 or 24 days.";
+  const me = async (user: string) => (await api("GET", "/me", { cookie: user })).body;
+  const counted = async (user: string) =>
+    (
+      await pglite.query<{ n: number }>(
+        "select count(*)::int as n from generation_events where user_id = $1",
+        [user],
+      )
+    ).rows[0].n;
+  const create = (user: string, dayCount: 12 | 24, title = `A ${dayCount}-day calendar`) =>
+    api("POST", "/calendars", {
+      cookie: user,
+      body: { ...newCalendar, title, dayCount },
+    });
+  /** Create a calendar and wait for its Day 1 preview. */
+  const previewed = async (user: string, dayCount: 12 | 24) => {
+    const res = await create(user, dayCount);
+    assert.equal(res.status, 201, res.text);
+    await waitForGeneration(res.body.id);
+    return res.body.id as string;
+  };
+  const keep = (user: string, id: string) =>
+    api("POST", `/calendars/${id}/generate`, { cookie: user });
+  const assertBlocked = (res: { status: number; body: Json; text: string }, next?: Date) => {
+    assert.equal(res.status, 403, res.text);
+    assert.equal(res.body.error, "generation_interval");
+    assert.ok(res.body.message.startsWith(RULE), res.body.message);
+    assert.match(res.body.message, /existing calendars are still available/);
+    assert.ok(res.body.nextEligibleAt);
+    if (next) assert.equal(res.body.nextEligibleAt, next.toISOString());
+  };
+
+  it("counts a calendar once its preview is kept, not when the preview is made", async () => {
+    const user = await signIn("allowance-first");
+    const before = await me(user);
+    assert.equal(before.canCreateCalendar, true);
+    assert.equal(before.nextEligibleGenerationAt, null);
+
+    const id = await previewed(user, 24);
+    assert.equal(await counted(user), 0, "a preview is not counted");
+    assert.equal((await me(user)).canCreateCalendar, true);
+
+    const kept = await keep(user, id);
+    assert.equal(kept.status, 202, kept.text);
+    await waitForGeneration(id);
+    assert.equal(await counted(user), 1);
+
+    const [event] = (
+      await pglite.query<{ created_at: Date }>(
+        "select created_at from generation_events where user_id = $1",
+        [user],
+      )
+    ).rows;
+    const next = new Date(new Date(event.created_at).getTime() + 25 * DAY_MS);
+    const after = await me(user);
+    assert.equal(after.canCreateCalendar, false);
+    assert.equal(after.createBlockedReason, "generation_interval");
+    assert.equal(new Date(after.nextEligibleGenerationAt).toISOString(), next.toISOString());
+
+    // A second calendar is blocked whatever its length.
+    assertBlocked(await create(user, 12), next);
+    assertBlocked(await create(user, 24), next);
+    assert.equal(await counted(user), 1);
+
+    // The existing calendar stays available.
+    const list = await api("GET", "/calendars", { cookie: user });
+    assert.deepEqual(list.body.map((c: Json) => c.id), [id]);
+    const detail = await api("GET", `/calendars/${id}`, { cookie: user });
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.generationStatus, "complete");
+    const publish = await api("POST", `/calendars/${id}/publish`, {
+      cookie: user,
+      body: { startDate: todayUtc(), timeZone: "UTC" },
+    });
+    assert.equal(publish.status, 200, publish.text);
+  });
+
+  it("does not reset when a counted calendar is deleted", async () => {
+    const user = await signIn("allowance-delete");
+    const id = await previewed(user, 12);
+    assert.equal((await keep(user, id)).status, 202);
+    await waitForGeneration(id);
+    const next = (await me(user)).nextEligibleGenerationAt;
+    assert.ok(next);
+
+    assert.equal((await api("DELETE", `/calendars/${id}`, { cookie: user })).status, 204);
+    assert.equal(await counted(user), 1);
+    const after = await me(user);
+    assert.equal(after.canCreateCalendar, false);
+    assert.equal(after.nextEligibleGenerationAt, next);
+    assertBlocked(await create(user, 12), new Date(next));
+  });
+
+  it("never counts an abandoned or failed preview, and lets the account start again", async () => {
+    const user = await signIn("allowance-abandoned");
+    // Abandoned: previewed, tried again, then deleted without keeping it.
+    const abandoned = await previewed(user, 24);
+    const again = await api("POST", `/calendars/${abandoned}/preview`, { cookie: user });
+    assert.equal(again.status, 202, again.text);
+    await waitForGeneration(abandoned);
+    assert.equal((await api("DELETE", `/calendars/${abandoned}`, { cookie: user })).status, 204);
+    assert.equal(await counted(user), 0);
+
+    // Failed: Day 1 can't be written.
+    setGenerationClient(failingDayAi(1));
+    try {
+      const res = await create(user, 12);
+      assert.equal(res.status, 201, res.text);
+      await waitForGeneration(res.body.id);
+      const failed = await api("GET", `/calendars/${res.body.id}`, { cookie: user });
+      assert.equal(failed.body.generationStatus, "failed");
+    } finally {
+      setGenerationClient(fakeAi);
+    }
+    assert.equal(await counted(user), 0);
+    assert.equal((await me(user)).canCreateCalendar, true);
+    assert.equal((await create(user, 24)).status, 201);
+  });
+
+  it("charges a kept calendar once, however many times its run is retried", async () => {
+    const user = await signIn("allowance-retry");
+    // Every day fails, so even after it is kept Day 1 can be previewed again.
+    setGenerationClient({
+      images: fakeAi.images,
+      chat: {
+        completions: {
+          async create(): Promise<never> {
+            throw new Error("simulated AI outage");
+          },
+        },
+      },
+    });
+    let id: string;
+    try {
+      const res = await create(user, 12);
+      id = res.body.id;
+      await waitForGeneration(id);
+      // Keeping a failed preview writes every day, Day 1 included; all fail.
+      assert.equal((await keep(user, id)).status, 202);
+      await waitForGeneration(id);
+      const detail = (await api("GET", `/calendars/${id}`, { cookie: user })).body;
+      assert.equal(detail.generationStatus, "failed");
+      assert.equal(await counted(user), 1);
+      assert.equal((await me(user)).canCreateCalendar, false);
+
+      // Its own retries still work while the account is blocked, uncharged.
+      assert.equal((await keep(user, id)).status, 202);
+      await waitForGeneration(id);
+      const preview = await api("POST", `/calendars/${id}/preview`, { cookie: user });
+      assert.equal(preview.status, 202, preview.text);
+      await waitForGeneration(id);
+    } finally {
+      setGenerationClient(fakeAi);
+    }
+    assert.equal((await keep(user, id)).status, 202);
+    await waitForGeneration(id);
+    assert.equal(
+      (await api("GET", `/calendars/${id}`, { cookie: user })).body.generationStatus,
+      "complete",
+    );
+    // A repeat request on a finished calendar doesn't charge either.
+    assert.equal((await keep(user, id)).status, 202);
+    await waitForGeneration(id);
+    assert.equal(await counted(user), 1);
+  });
+
+  it("blocks keeping or re-previewing a second draft made before the first was kept", async () => {
+    const user = await signIn("allowance-two-drafts");
+    const first = await previewed(user, 24);
+    const second = await previewed(user, 12);
+    assert.equal((await keep(user, first)).status, 202);
+    await waitForGeneration(first);
+
+    const next = new Date((await me(user)).nextEligibleGenerationAt);
+    assertBlocked(await keep(user, second), next);
+    assertBlocked(await api("POST", `/calendars/${second}/preview`, { cookie: user }), next);
+    assert.equal(await counted(user), 1);
+    // The uncounted draft stays available, its preview untouched.
+    const draft = await api("GET", `/calendars/${second}`, { cookie: user });
+    assert.equal(draft.status, 200);
+    assert.equal(draft.body.generationStatus, "preview_ready");
+  });
+
+  it("allows the next calendar at exactly 25 days, not a millisecond before", async () => {
+    const user = await signIn("allowance-boundary");
+    const t0 = new Date("2027-01-05T09:30:00.000Z");
+    mock.timers.enable({ apis: ["Date"], now: t0 });
+    try {
+      const first = await previewed(user, 12);
+      assert.equal((await keep(user, first)).status, 202);
+      await waitForGeneration(first);
+      const boundary = new Date(t0.getTime() + 25 * DAY_MS);
+      assert.equal((await me(user)).nextEligibleGenerationAt, boundary.toISOString());
+
+      mock.timers.setTime(boundary.getTime() - 1);
+      assertBlocked(await create(user, 24), boundary);
+      assert.equal((await me(user)).canCreateCalendar, false);
+
+      mock.timers.setTime(boundary.getTime());
+      assert.equal((await me(user)).canCreateCalendar, true);
+      const second = await previewed(user, 24);
+      assert.equal((await keep(user, second)).status, 202);
+      await waitForGeneration(second);
+      assert.equal(await counted(user), 2);
+      // The window rolls from the second calendar.
+      assert.equal(
+        (await me(user)).nextEligibleGenerationAt,
+        new Date(boundary.getTime() + 25 * DAY_MS).toISOString(),
+      );
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it("lets only one of many concurrent requests use the allowance", async () => {
+    const user = await signIn("allowance-concurrent");
+    const drafts = [
+      await previewed(user, 24),
+      await previewed(user, 12),
+      await previewed(user, 24),
+    ];
+    const results = await Promise.all([
+      ...drafts.flatMap((id) => [keep(user, id), keep(user, id)]),
+      create(user, 12),
+      create(user, 24),
+    ]);
+    const keeps = results.slice(0, 6);
+    const kept = new Set(
+      keeps.flatMap((r, i) => (r.status === 202 ? [drafts[Math.floor(i / 2)]] : [])),
+    );
+    assert.equal(kept.size, 1, keeps.map((r) => r.status).join(","));
+    for (const r of keeps) {
+      if (r.status !== 202) assert.equal(r.body.error, "generation_interval");
+    }
+    for (const id of drafts) await waitForGeneration(id);
+    assert.equal(await counted(user), 1);
+    // Creates that ran after the keep were blocked; any before it made only a draft.
+    for (const r of results.slice(6)) assert.ok([201, 403].includes(r.status), r.text);
+    for (const r of results.slice(6)) if (r.status === 201) await waitForGeneration(r.body.id);
+    assert.equal((await me(user)).canCreateCalendar, false);
+  });
+
+  it("keeps each account's allowance separate", async () => {
+    const blocked = await signIn("allowance-isolation-a");
+    const fresh = await signIn("allowance-isolation-b");
+    const id = await previewed(blocked, 24);
+    assert.equal((await keep(blocked, id)).status, 202);
+    await waitForGeneration(id);
+    assert.equal((await me(blocked)).canCreateCalendar, false);
+
+    assert.equal((await me(fresh)).canCreateCalendar, true);
+    const theirs = await previewed(fresh, 24);
+    // Another account can't spend, or even see, this calendar.
+    assert.equal((await keep(blocked, theirs)).status, 404);
+    assert.equal((await keep(fresh, id)).status, 404);
+    assert.equal((await keep(fresh, theirs)).status, 202);
+    await waitForGeneration(theirs);
+    assert.equal(await counted(fresh), 1);
+    assert.equal(await counted(blocked), 1);
+  });
 });

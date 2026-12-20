@@ -30,35 +30,32 @@ export type PlanLimits = Record<
 >;
 
 /**
- * The free-plan limits described in the product design (one calendar at a
- * time, one creation every 25 days). Kept so they can be switched back on.
+ * The first product-design draft (one calendar at a time AND one creation
+ * every 25 days). Superseded by ACTIVE_PLAN_LIMITS; kept so the owned-count
+ * check stays tested.
  */
 export const PRODUCT_DESIGN_PLAN_LIMITS: PlanLimits = {
   free: { ownedCalendars: 1, generationIntervalDays: 25 },
   paid: { ownedCalendars: null, generationIntervalDays: null },
 };
 
-/**
- * The intended launch rule (owner decision, 2026-12-18): every user, free or
- * paid, has one calendar at a time and there is no creation interval.
- */
-export const ONE_CALENDAR_PLAN_LIMITS: PlanLimits = {
-  free: { ownedCalendars: 1, generationIntervalDays: null },
-  paid: { ownedCalendars: 1, generationIntervalDays: null },
-};
+/** Days between free calendars, counted from the last one created. */
+export const FREE_CALENDAR_INTERVAL_DAYS = 25;
 
-const UNLIMITED_PLAN_LIMITS: PlanLimits = {
-  free: { ownedCalendars: null, generationIntervalDays: null },
+/**
+ * Limits the API enforces (owner decision, 2026-12-20): a free account can
+ * create one calendar every 25 days, whether it has 12 or 24 days, counted
+ * from the last calendar it created. Calendars already made stay available
+ * and there is no cap on how many an account keeps. Paid terms are a separate
+ * pending decision, so the paid plan is left as it was (no limits).
+ */
+export const ACTIVE_PLAN_LIMITS: PlanLimits = {
+  free: {
+    ownedCalendars: null,
+    generationIntervalDays: FREE_CALENDAR_INTERVAL_DAYS,
+  },
   paid: { ownedCalendars: null, generationIntervalDays: null },
 };
-
-/**
- * Limits the API enforces today.
- *
- * TODO(before launch): set back to ONE_CALENDAR_PLAN_LIMITS. The limit is off
- * only so the owner can create many calendars while testing (2026-12-18).
- */
-export const ACTIVE_PLAN_LIMITS: PlanLimits = UNLIMITED_PLAN_LIMITS;
 
 export type CreateEligibility =
   | { ok: true }
@@ -72,7 +69,9 @@ export type CreateEligibility =
 
 /**
  * Whether the user may create (generate) another calendar now. The interval
- * is counted from the last creation, so deleting a calendar does not reset it.
+ * is counted from the last counted creation (a `generation_events` row, see
+ * routes/calendars.ts), so deleting a calendar does not reset it. Eligible
+ * again exactly when the interval ends.
  */
 export function checkCreateEligibility(input: {
   plan: Plan;

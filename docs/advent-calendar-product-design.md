@@ -18,17 +18,20 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 - Users sign in to create and manage calendars.
 - The collection distinguishes calendars the user owns from calendars shared
   with them.
-- A free account can have one owned calendar at a time.
-- A paid account can have multiple owned calendars at a time. The paid
-  calendar limit and pricing have not been defined.
-- Free users can generate a new calendar every 25 days. The timer starts when
-  the calendar is created.
-- Paid accounts are not subject to the 25-day generation interval and can
-  generate multiple calendars. Their concurrent calendar limit has not been
-  defined.
-- Offer an upgrade when a free user wants to generate another calendar before
-  the 25-day interval ends or wants to keep their current calendar while
-  creating another.
+- **Free calendar allowance (owner decision, 2026-12-20):** each signed-in
+  account can create one free calendar every 25 days, whether it chooses 12
+  or 24 days. The 25 days roll from the last calendar the account created.
+  Calendars already made stay available; there is no limit on how many an
+  account keeps.
+- A calendar is created, and counted, when its owner keeps the Day 1 preview.
+  A preview that fails or is abandoned is never counted, a retry never counts
+  twice, and deleting a calendar does not reset the 25 days.
+- Users are told before they start: "You can create one free calendar every
+  25 days, whether you choose 12 or 24 days." A blocked user sees the date of
+  their next free calendar, in their own locale, and can still open their
+  calendars.
+- Paid plans (limits, pricing, billing) are a separate pending decision. No
+  upgrade is offered yet.
 - Users may create multiple accounts. The product will not try to prevent this.
 - **Sign-in options (2026-12-19):** Replit, Google, and Sign in with Apple
   (for iOS users). Only configured options are shown. Each option is its own
@@ -222,8 +225,9 @@ separate calendar types.
 - How does a visitor save a link to the “Shared with me” collection?
 - How is each viewer's completion progress stored, and does viewing require an
   account to retain progress?
-- Does deleting a free calendar before it is 25 days old leave the account
-  unable to create another until the original 25-day window ends?
+- ~~Does deleting a free calendar before it is 25 days old leave the account
+  unable to create another until the original 25-day window ends?~~
+  **Decided (2026-12-20):** yes; deleting does not reset the 25 days.
 - Does deleting a calendar erase its associated viewer progress?
 - What paid plans, calendar limits, and billing provider should be used?
 - Should mini-lessons include verified source links?

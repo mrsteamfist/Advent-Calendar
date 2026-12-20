@@ -19,6 +19,7 @@ const AD_SLOT_MODE = adSlotMode(import.meta.env.VITE_ADSENSE_SLOT);
 const LIVE_AD = liveAdConfig(import.meta.env);
 import { sponsorDisplay, type SponsorData } from '@/lib/sponsor';
 import { calendarProgress, dayView, needsEveryPicture, type DayInput, type DayView } from '@/lib/dayView';
+import { allowanceBlockedMessage, allowanceErrorMessage, FREE_CALENDAR_COUNTED, FREE_CALENDAR_RULE } from '@/lib/freeAllowance';
 import './app.css';
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, CircleHelp, Clock3,
@@ -179,9 +180,20 @@ function getErrorStatus(error: unknown): number | undefined {
 function getErrorMessage(error: unknown, fallback: string): string {
   if (error && typeof error === 'object' && 'data' in error) {
     const data = (error as { data?: { message?: unknown } }).data;
+    // Show the next free calendar date in the viewer's own locale and zone.
+    const allowance = allowanceErrorMessage(data);
+    if (allowance) return allowance;
     if (typeof data?.message === 'string') return data.message;
   }
   return fallback;
+}
+
+/** Why the account can't create a calendar now, with the next date if known. */
+function createBlockedText(account: { createBlockedReason: string | null; nextEligibleGenerationAt: string | null }): string {
+  if (account.createBlockedReason === 'generation_interval' && account.nextEligibleGenerationAt) {
+    return allowanceBlockedMessage(account.nextEligibleGenerationAt);
+  }
+  return 'You can’t create another calendar right now. Your existing calendars are still available.';
 }
 
 function hasDayContent(day: ApiCalendarDetail['days'][number]): boolean {
@@ -414,8 +426,9 @@ function Dashboard() {
         <h1 className="display">Welcome{account.data.displayName ? `, ${account.data.displayName.split(' ')[0]}` : ''}.</h1>
         <p className="body-copy">Build a gentle daily ritual around something you want to learn, practice, or make.</p>
         {account.data.canCreateCalendar
-          ? <Link href="/create" className="btn" data-testid="button-create-calendar"><Sparkles size={16} /> New calendar <ArrowRight size={15} /></Link>
-          : <p className="small-muted" style={{ textAlign: 'left' }} data-testid="note-one-calendar">You can have one calendar at a time. Delete your current calendar to make a new one.</p>}
+          ? <><Link href="/create" className="btn" data-testid="button-create-calendar"><Sparkles size={16} /> New calendar <ArrowRight size={15} /></Link>
+              <p className="small-muted" style={{ textAlign: 'left' }} data-testid="note-free-allowance">{FREE_CALENDAR_RULE}</p></>
+          : <p className="small-muted" style={{ textAlign: 'left' }} role="status" data-testid="note-allowance-blocked">{createBlockedText(account.data)}{calendarList.length > 0 ? ' Your calendars are below.' : ''}</p>}
       </div>
       <div className="welcome-art" aria-hidden="true"><div className="art-sun" /><div className="branch" /><div className="ticket"><small>A SMALL THING, DAILY</small><strong>24</strong><small>DAYS TO GROW</small></div></div>
     </section>
@@ -690,6 +703,7 @@ function PreviewPanel({ calendar, onAccept, onRetry, busy }: {
     <p className="eyebrow">Your Day 1 preview</p>
     <h2 id="preview-heading" className="preview-stage-title">Do you like this Day 1?</h2>
     <p className="body-copy">Keep it, and it stays as Day 1 while the other {rest} days are written to match. Or try a different Day 1.</p>
+    <p className="small-muted" style={{ textAlign: 'left' }} data-testid="note-preview-allowance">Keeping Day 1 is when a calendar counts as your free calendar. {FREE_CALENDAR_RULE}</p>
     <div className="preview-paper">
       <div className="preview-paper-top"><span>YOUR DAY ONE</span><span>01 / {String(calendar.dayCount).padStart(2, '0')}</span></div>
       <div className="preview-copy">
@@ -746,7 +760,11 @@ function CalendarPage() {
   const generateRemaining = (calendar: ApiCalendarDetail) => {
     setRetryError('');
     generateCalendar.mutate({ calendarId: calendar.id }, {
-      onSuccess: (updated) => queryClient.setQueryData(getGetCalendarQueryKey(calendar.id), updated),
+      onSuccess: (updated) => {
+        queryClient.setQueryData(getGetCalendarQueryKey(calendar.id), updated);
+        // Keeping a preview can use the free allowance.
+        void queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() });
+      },
       onError: (error) => setRetryError(getErrorMessage(error, 'Generation could not be started. Try again.')),
     });
   };
@@ -1048,7 +1066,8 @@ function Generator() {
   if (account.isError && getErrorStatus(account.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo="/create" /></div>;
   if (!account.data) return <div className="daybyday"><Header /><SignInRequired returnTo="/create" /></div>;
   return <Shell active="create" user={account.data}><main className="page">
-    <div className="generator-intro"><div><p className="eyebrow">A small ritual, made for you</p><h1 className="display">Make room for a little wonder.</h1><p className="body-copy">Describe your calendar and preview Day 1, picture included. Keep it and the rest of your days are written to match, or try a different Day 1.</p></div><span className="demo-note"><ShieldCheck size={13} /> SAVED TO YOUR ACCOUNT</span></div>
+    <div className="generator-intro"><div><p className="eyebrow">A small ritual, made for you</p><h1 className="display">Make room for a little wonder.</h1><p className="body-copy">Describe your calendar and preview Day 1, picture included. Keep it and the rest of your days are written to match, or try a different Day 1.</p>
+      <p className="body-copy" data-testid="note-free-allowance"><strong>{FREE_CALENDAR_RULE}</strong> {FREE_CALENDAR_COUNTED}</p></div><span className="demo-note"><ShieldCheck size={13} /> SAVED TO YOUR ACCOUNT</span></div>
     <label className="form-title" htmlFor="calendar-title">Calendar title</label>
     <input id="calendar-title" className="text-field" maxLength={120} value={draft.title} onChange={event => update('title', event.target.value)} data-testid="input-calendar-title" />
     <div className="divider" />
@@ -1102,8 +1121,8 @@ function Generator() {
         {createCalendar.isPending ? 'Starting your preview…' : 'Preview Day 1'} <ArrowRight size={15} aria-hidden="true" />
       </button>
     </div>
-    {!account.data.canCreateCalendar && <div className="form-error" role="status">
-      You can have one calendar at a time. Delete your current calendar to create another.
+    {!account.data.canCreateCalendar && <div className="form-error" role="status" data-testid="note-allowance-blocked">
+      {createBlockedText(account.data)} <Link href="/dashboard" className="text-link" data-testid="link-existing-calendars">Go to your calendars <ArrowRight size={14} /></Link>
     </div>}
     {submitError && <div className="form-error" role="alert">{submitError}</div>}
   </main></Shell>;

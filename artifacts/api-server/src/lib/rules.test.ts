@@ -6,11 +6,11 @@ import {
   DEFAULT_DAY_COUNT,
   dayNumbers,
   isCalendarLength,
-  ONE_CALENDAR_PLAN_LIMITS,
   checkCreateEligibility,
   localDate,
   newShareToken,
   nextEligibleGenerationAt,
+  FREE_CALENDAR_INTERVAL_DAYS,
   PRODUCT_DESIGN_PLAN_LIMITS,
   unlockedDayCount,
 } from "./rules.ts";
@@ -90,64 +90,88 @@ describe("checkCreateEligibility with the design limits", () => {
 });
 
 describe("checkCreateEligibility with the active limits", () => {
-  // Off for testing; restore ONE_CALENDAR_PLAN_LIMITS before launch.
-  it("does not cap calendars while testing", () => {
-    for (const plan of ["free", "paid"] as const) {
-      assert.deepEqual(ACTIVE_PLAN_LIMITS[plan], {
-        ownedCalendars: null,
-        generationIntervalDays: null,
-      });
-      assert.deepEqual(
-        checkCreateEligibility({
-          plan,
-          activeOwnedCount: 50,
-          lastGenerationAt: daysAgo(0),
-          now,
-        }),
-        { ok: true },
-      );
+  const HOUR = 3_600_000;
+  const at = (date: Date, ms: number) => new Date(date.getTime() + ms);
+
+  it("lets a free account create one calendar every 25 days", () => {
+    assert.equal(FREE_CALENDAR_INTERVAL_DAYS, 25);
+    assert.deepEqual(ACTIVE_PLAN_LIMITS.free, {
+      ownedCalendars: null,
+      generationIntervalDays: 25,
+    });
+  });
+
+  it("allows the first calendar and never caps how many are kept", () => {
+    assert.deepEqual(
+      checkCreateEligibility({
+        plan: "free",
+        activeOwnedCount: 0,
+        lastGenerationAt: null,
+        now,
+      }),
+      { ok: true },
+    );
+    assert.deepEqual(
+      checkCreateEligibility({
+        plan: "free",
+        activeOwnedCount: 40,
+        lastGenerationAt: daysAgo(25),
+        now,
+      }),
+      { ok: true },
+    );
+  });
+
+  it("blocks until exactly 25 days after the last creation, not a moment longer", () => {
+    const last = daysAgo(25);
+    const boundary = at(last, 25 * 86_400_000);
+    assert.deepEqual(boundary, now);
+    const justBefore = checkCreateEligibility({
+      plan: "free",
+      activeOwnedCount: 0,
+      lastGenerationAt: last,
+      now: at(boundary, -1),
+    });
+    assert.deepEqual(justBefore, {
+      ok: false,
+      reason: "generation_interval",
+      nextEligibleAt: boundary,
+    });
+    assert.deepEqual(
+      checkCreateEligibility({
+        plan: "free",
+        activeOwnedCount: 0,
+        lastGenerationAt: last,
+        now: boundary,
+      }),
+      { ok: true },
+    );
+  });
+
+  it("is a rolling window of 25 x 24 hours, whatever the calendar's length", () => {
+    // The rule does not look at day counts: one result for 12 and 24.
+    const r = checkCreateEligibility({
+      plan: "free",
+      activeOwnedCount: 1,
+      lastGenerationAt: at(daysAgo(24), -23 * HOUR),
+      now,
+    });
+    assert.equal(r.ok, false);
+    if (!r.ok) {
+      assert.equal(r.nextEligibleAt?.toISOString(), "2026-12-13T13:00:00.000Z");
     }
   });
-});
 
-describe("checkCreateEligibility with the one-calendar limits", () => {
-  const limits = ONE_CALENDAR_PLAN_LIMITS;
-
-  it("allows one calendar at a time for every plan, with no interval", () => {
-    for (const plan of ["free", "paid"] as const) {
-      assert.deepEqual(
-        checkCreateEligibility({
-          plan,
-          activeOwnedCount: 0,
-          lastGenerationAt: daysAgo(0),
-          now,
-          limits,
-        }),
-        { ok: true },
-      );
-      assert.deepEqual(
-        checkCreateEligibility({
-          plan,
-          activeOwnedCount: 1,
-          lastGenerationAt: daysAgo(0),
-          now,
-          limits,
-        }),
-        {
-          ok: false,
-          reason: plan === "paid" ? "paid_calendar_limit" : "free_calendar_limit",
-        },
-      );
-      assert.equal(
-        nextEligibleGenerationAt({
-          plan,
-          lastGenerationAt: daysAgo(0),
-          now,
-          limits,
-        }),
-        null,
-      );
-    }
+  it("leaves the paid plan unlimited (paid terms are a separate decision)", () => {
+    assert.deepEqual(
+      checkCreateEligibility({
+        plan: "paid",
+        activeOwnedCount: 50,
+        lastGenerationAt: daysAgo(0),
+        now,
+      }),
+      { ok: true },
+    );
   });
 });
 

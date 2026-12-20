@@ -43,9 +43,11 @@ Users create a 24-day learning calendar with AI-generated daily activities and t
 - Migrated accounts resolve local ownership through the legacy ID in Clerk `sessionClaims.userId`. Preserve the existing user and calendar rows, and never link accounts by email alone.
 - See `docs/clerk-auth-rollback.md` before considering an auth rollback. A code checkpoint alone does not restore the platform's auth state.
 - Rules (publish immutability, day locking, content moderation) are enforced server-side; locked days' content is never sent to the client.
-- Calendar-count limits are **off** at the owner's request: `ACTIVE_PLAN_LIMITS` in `src/lib/rules.ts` is unlimited for every plan. The design's free-plan rules (1 calendar, 25-day interval) live in `PRODUCT_DESIGN_PLAN_LIMITS` if they are wanted again.
+- **Free calendar allowance (owner decision, 2026-12-20):** each signed-in account can create one free calendar every 25 days (rolling, 25 × 24 hours), whether it has 12 or 24 days, counted from the last calendar it created. There is no cap on calendars kept; existing ones stay available. `ACTIVE_PLAN_LIMITS` in `src/lib/rules.ts`; enforcement in `src/lib/allowance.ts`. The paid plan is unchanged (no limits) — paid terms are a separate pending decision.
+- A calendar is **counted when its owner keeps the Day 1 preview** (`POST /calendars/:id/generate`), as one `generation_events` row for that calendar. Making a draft or a preview, a failed preview, or an abandoned (never kept or deleted) preview is never counted; retries of a counted calendar never count again; deleting a calendar keeps its row, so the 25 days keep running. While blocked, `POST /calendars`, keeping another draft's preview, and new previews of uncounted drafts get 403 `generation_interval` with `nextEligibleAt`; the website shows that date in the viewer's locale and time zone.
+- Every path that checks or spends the allowance takes the account's Postgres advisory lock (`pg_advisory_xact_lock(hashtext(user_id))`) in the same transaction, so concurrent requests can't both pass.
 - AI runs only on the server. The browser fills a draft by calling `POST /api/calendars/:id/days/:n/generate` for each empty day (3 at a time); each call moderates the input, generates the day, moderates the output, then saves it.
-- The 25-day generation timer is stored in `generation_events`, separate from `calendars`.
+- The 25-day timer is stored in `generation_events`, separate from `calendars` (no schema change was needed for the allowance). Rows written before 2026-12-20 were recorded when a draft was created, not kept; they still count, conservatively, from that time.
 - Images go to Object Storage; the DB stores only keys.
 
 ## Product

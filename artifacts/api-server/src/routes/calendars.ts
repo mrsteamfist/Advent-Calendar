@@ -3,7 +3,7 @@
  * owner and excludes soft-deleted rows; another user's calendar is a 404.
  */
 import { Router, type IRouter, type Response } from "express";
-import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNull } from "drizzle-orm";
 import {
   CreateCalendarBody,
   CreateCalendarResponse,
@@ -23,8 +23,13 @@ import {
   calendarsTable,
   dayImagesTable,
   db,
-  generationEventsTable,
 } from "@workspace/db";
+import {
+  checkCalendarAllowance,
+  lastCountedCreationAt,
+  lockAllowance,
+  spendCalendarAllowance,
+} from "../lib/allowance.ts";
 import { requireAuth } from "../lib/clerkAuth";
 import {
   ensureCalendarGeneration,
@@ -106,8 +111,28 @@ async function enforceModeration(
   }
 }
 
+const FREE_CALENDAR_RULE =
+  "You can create one free calendar every 25 days, whether you choose 12 or 24 days.";
+
 const PUBLISHED_MESSAGE =
   "Published calendars can't be changed. Create a new calendar instead.";
+
+/** 403 for the free allowance, with the date the next calendar is allowed. */
+function sendIntervalBlocked(res: Response, nextEligibleAt: Date) {
+  // The website shows this date in the viewer's own locale and time zone.
+  const when = nextEligibleAt.toLocaleString("en-US", {
+    dateStyle: "long",
+    timeStyle: "short",
+    timeZone: "UTC",
+  });
+  sendError(
+    res,
+    403,
+    "generation_interval",
+    `${FREE_CALENDAR_RULE} Your next free calendar can be created from ${when} UTC. Your existing calendars are still available.`,
+    { nextEligibleAt },
+  );
+}
 
 function sendBusy(res: Response, status: "previewing" | "generating") {
   sendError(
@@ -161,9 +186,10 @@ router.post("/calendars", async (req, res) => {
   ]);
   if (!allowed) return;
 
+  // Creating the draft doesn't count against the free allowance; keeping its
+  // preview does (see lib/allowance.ts). A blocked account can't start one.
   const result = await db.transaction(async (tx) => {
-    // Serialize creates per user so two requests can't both pass the limits.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${user.id}))`);
+    await lockAllowance(tx, user.id);
 
     const [{ active }] = await tx
       .select({ active: count() })
@@ -174,17 +200,10 @@ router.post("/calendars", async (req, res) => {
           isNull(calendarsTable.deletedAt),
         ),
       );
-    const [last] = await tx
-      .select({ createdAt: generationEventsTable.createdAt })
-      .from(generationEventsTable)
-      .where(eq(generationEventsTable.userId, user.id))
-      .orderBy(desc(generationEventsTable.createdAt))
-      .limit(1);
-
     const eligibility = checkCreateEligibility({
       plan: user.plan,
       activeOwnedCount: Number(active),
-      lastGenerationAt: last?.createdAt ?? null,
+      lastGenerationAt: await lastCountedCreationAt(tx, user.id),
       now: new Date(),
     });
     if (!eligibility.ok) return { kind: "blocked", eligibility } as const;
@@ -213,9 +232,6 @@ router.post("/calendars", async (req, res) => {
         dayNumber,
       })),
     );
-    await tx
-      .insert(generationEventsTable)
-      .values({ userId: user.id, calendarId: calendar.id });
     return {
       kind: "created",
       detail: await loadDetail(tx, calendar.id, user.id),
@@ -224,16 +240,17 @@ router.post("/calendars", async (req, res) => {
 
   if (result.kind === "blocked") {
     const e = result.eligibility;
-    const messages = {
-      free_calendar_limit:
-        "You can have one calendar at a time. Delete your current calendar to create another.",
-      paid_calendar_limit: "You can have one calendar at a time. Delete your current calendar to create another.",
-      generation_interval:
-        "Free accounts can create a calendar every 25 days. Upgrade to create one now.",
-    } as const;
-    sendError(res, 403, e.reason, messages[e.reason], {
-      nextEligibleAt: e.nextEligibleAt,
-    });
+    if (e.reason === "generation_interval" && e.nextEligibleAt) {
+      sendIntervalBlocked(res, e.nextEligibleAt);
+    } else {
+      // Not reachable with ACTIVE_PLAN_LIMITS (no cap on kept calendars).
+      sendError(
+        res,
+        403,
+        e.reason,
+        "You can't create another calendar right now. Your existing calendars are still available.",
+      );
+    }
     return;
   }
   // Write the Day 1 preview in the background; the page polls for progress.
@@ -362,9 +379,11 @@ router.patch("/calendars/:calendarId", async (req, res) => {
 router.post("/calendars/:calendarId/preview", async (req, res) => {
   const params = parseOrReject(res, GetCalendarParams, req.params);
   if (!params) return;
-  const ownerId = req.dbUser!.id;
+  const user = req.dbUser!;
+  const ownerId = user.id;
 
   const outcome = await db.transaction(async (tx) => {
+    await lockAllowance(tx, ownerId);
     const [calendar] = await tx
       .select()
       .from(calendarsTable)
@@ -385,6 +404,15 @@ router.post("/calendars/:calendarId/preview", async (req, res) => {
     if (!canReplaceDay1(calendar.generationStatus, days)) {
       return "past_preview" as const;
     }
+    // A new preview of a calendar that isn't counted yet needs the allowance
+    // to be available (so a blocked account can't keep making previews).
+    const allowance = await checkCalendarAllowance(
+      tx,
+      user,
+      calendar.id,
+      new Date(),
+    );
+    if (!allowance.ok) return allowance;
 
     await tx
       .update(calendarDaysTable)
@@ -419,6 +447,8 @@ router.post("/calendars/:calendarId/preview", async (req, res) => {
       "preview_not_available",
       "Day 1 was already kept, so it can't be replaced. Saved days stay as they are.",
     );
+  } else if ("nextEligibleAt" in outcome) {
+    sendIntervalBlocked(res, outcome.nextEligibleAt);
   } else if ("busy" in outcome) {
     sendBusy(res, outcome.busy);
   } else {
@@ -434,9 +464,11 @@ router.post("/calendars/:calendarId/preview", async (req, res) => {
 router.post("/calendars/:calendarId/generate", async (req, res) => {
   const params = parseOrReject(res, GetCalendarParams, req.params);
   if (!params) return;
-  const ownerId = req.dbUser!.id;
+  const user = req.dbUser!;
+  const ownerId = user.id;
 
   const outcome = await db.transaction(async (tx) => {
+    await lockAllowance(tx, ownerId);
     const [calendar] = await tx
       .select()
       .from(calendarsTable)
@@ -448,6 +480,15 @@ router.post("/calendars/:calendarId/generate", async (req, res) => {
       return { busy: "previewing" } as const;
     }
     if (calendar.generationStatus !== "generating") {
+      // Keeping the preview is what counts the calendar, once; a retry of an
+      // already-counted calendar is free.
+      const allowance = await spendCalendarAllowance(
+        tx,
+        user,
+        calendar.id,
+        new Date(),
+      );
+      if (!allowance.ok) return allowance;
       await tx
         .update(calendarsTable)
         .set({
@@ -465,6 +506,8 @@ router.post("/calendars/:calendarId/generate", async (req, res) => {
     sendError(res, 404, "not_found", "Calendar not found.");
   } else if (outcome === "published") {
     sendError(res, 409, "calendar_published", PUBLISHED_MESSAGE);
+  } else if ("nextEligibleAt" in outcome) {
+    sendIntervalBlocked(res, outcome.nextEligibleAt);
   } else if ("busy" in outcome) {
     sendBusy(res, outcome.busy);
   } else {

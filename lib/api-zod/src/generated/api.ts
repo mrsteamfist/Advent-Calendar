@@ -28,7 +28,7 @@ export const GetMeResponse = zod.object({
   "plan": zod.enum(['free', 'paid']),
   "canCreateCalendar": zod.boolean().describe('Whether POST /calendars would succeed now.'),
   "createBlockedReason": zod.union([zod.enum(['free_calendar_limit', 'paid_calendar_limit', 'generation_interval']),zod.null()]).describe('Why creating is blocked; null when canCreateCalendar is true.'),
-  "nextEligibleGenerationAt": zod.coerce.date().nullable().describe('End of the free 25-day generation interval, or null if it is not running. Null does not mean the user can create: a free user may still be blocked by owning a calendar (see canCreateCalendar).\n')
+  "nextEligibleGenerationAt": zod.coerce.date().nullable().describe('When the account can create its next free calendar (25 days after the last calendar it created), or null if it can create one now.\n')
 })
 
 
@@ -65,7 +65,7 @@ export const ListCalendarsResponse = zod.array(ListCalendarsResponseItem)
 
 
 /**
- * Enforces plan limits. Free accounts may own one calendar at a time and create one every 25 days, counted from creation.
+ * Free accounts can create one calendar every 25 days, whether it has 12 or 24 days, counted from the last calendar they created (kept, see POST /calendars/{calendarId}/generate). Making this draft and its Day 1 preview doesn't count; a blocked account gets 403 generation_interval with nextEligibleAt. Calendars already made stay available.
  * @summary Create a draft calendar
  */
 export const createCalendarBodyTitleMin = 1;
@@ -303,7 +303,7 @@ export const DeleteCalendarResponse = zod.void()
 
 
 /**
- * Clears Day 1 and generates a fresh preview. Only while the calendar is still at the preview stage (no day other than Day 1 has content). New calendars start their first preview automatically. Poll GET /calendars/{calendarId} until generationStatus is no longer "previewing".
+ * Clears Day 1 and generates a fresh preview. Only while the calendar is still at the preview stage (no day other than Day 1 has content). New calendars start their first preview automatically. Poll GET /calendars/{calendarId} until generationStatus is no longer "previewing". For a calendar that isn't counted yet, refused with 403 generation_interval while the account's free allowance is used.
  * @summary Write a new Day 1 preview (text and image) in the background
  */
 export const PreviewCalendarParams = zod.object({
@@ -355,7 +355,7 @@ export const PreviewCalendarResponse = zod.object({
 
 
 /**
- * Accepts the Day 1 preview and generates all remaining empty days (also retries after a failed run). Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Refused while a preview is being written.
+ * Accepts the Day 1 preview and generates all remaining empty days (also retries after a failed run). Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Refused while a preview is being written. Keeping the preview is what counts a free calendar, once per calendar: retries and repeat requests never count again. If the calendar isn't counted yet and the account's free allowance is used, refused with 403 generation_interval.
  * @summary Generate every empty day in the background with AI and safety moderation
  */
 export const GenerateCalendarParams = zod.object({
