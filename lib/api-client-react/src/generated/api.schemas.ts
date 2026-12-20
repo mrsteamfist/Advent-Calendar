@@ -96,26 +96,6 @@ export interface CurrentUser {
   nextEligibleGenerationAt: string | null;
 }
 
-export type AuthProviderId = typeof AuthProviderId[keyof typeof AuthProviderId];
-
-
-export const AuthProviderId = {
-  replit: 'replit',
-  google: 'google',
-  apple: 'apple',
-} as const;
-
-export interface AuthProvider {
-  id: AuthProviderId;
-  label: string;
-  /** Start sign-in here; append returnTo=<same-site path> */
-  loginUrl: string;
-}
-
-export interface AuthProviders {
-  providers: AuthProvider[];
-}
-
 export interface Sponsor {
   /** Always shown, e.g. "Sponsored" or "Sponsor preview" */
   label: string;

@@ -1,8 +1,8 @@
 import { index, json, pgTable, timestamp, varchar } from "drizzle-orm/pg-core";
 
 /**
- * Express session store (connect-pg-simple layout). Do not rename columns:
- * the session store reads them directly.
+ * Retained legacy Express session table schema. Clerk owns active auth
+ * sessions now; keep the existing table and columns intact for stored data.
  */
 export const sessionsTable = pgTable(
   "sessions",

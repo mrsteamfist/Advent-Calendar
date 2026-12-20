@@ -1,10 +1,11 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { ClerkProvider, SignIn as ClerkSignIn, SignUp as ClerkSignUp, useAuth, useClerk } from '@clerk/react';
+import { publishableKeyFromHost } from '@clerk/react/internal';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
-import { signInButtons } from '@/lib/signIn';
 import { sponsorDisplay, type SponsorData } from '@/lib/sponsor';
 import { calendarProgress, dayView, needsEveryPicture, type DayInput, type DayView } from '@/lib/dayView';
 import './app.css';
@@ -20,7 +21,6 @@ import {
   useDeleteCalendar,
   useGenerateCalendar,
   usePreviewCalendar,
-  useGetAuthProviders,
   useGetCalendar,
   useGetMe,
   useGetSharedCalendar,
@@ -35,6 +35,7 @@ import type {
 } from '@workspace/api-client-react';
 import {
   Link,
+  Redirect,
   Route,
   Switch,
   useParams,
@@ -44,6 +45,70 @@ import {
 } from 'wouter';
 
 const queryClient = new QueryClient();
+const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+const clerkPubKey = publishableKeyFromHost(
+  window.location.hostname,
+  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY,
+);
+const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
+
+function stripBase(path: string): string {
+  return basePath && path.startsWith(basePath)
+    ? path.slice(basePath.length) || '/'
+    : path;
+}
+
+if (!clerkPubKey) {
+  throw new Error('Missing VITE_CLERK_PUBLISHABLE_KEY in .env file');
+}
+
+const clerkAppearance = {
+  options: {
+    logoPlacement: 'inside' as const,
+    logoLinkUrl: basePath || '/',
+    logoImageUrl: `${window.location.origin}${basePath}/logo.svg`,
+  },
+  variables: {
+    colorPrimary: '#245d43',
+    colorForeground: '#1e382d',
+    colorMutedForeground: '#6c756a',
+    colorDanger: '#b33e42',
+    colorBackground: '#fffdf7',
+    colorInput: '#fffdf7',
+    colorInputForeground: '#1e382d',
+    colorNeutral: '#1e382d',
+    fontFamily: '"DM Sans", "Avenir Next", sans-serif',
+    borderRadius: '0.7rem',
+  },
+  elements: {
+    rootBox: 'w-full flex justify-center',
+    cardBox: 'bg-[#fffdf7] rounded-2xl w-[440px] max-w-full overflow-hidden shadow-lg',
+    card: '!shadow-none !border-0 !bg-transparent !rounded-none',
+    footer: '!shadow-none !border-0 !bg-transparent !rounded-none',
+    headerTitle: 'text-[#1e382d]',
+    headerSubtitle: 'text-[#6c756a]',
+    socialButtonsBlockButtonText: 'text-[#1e382d]',
+    formFieldLabel: 'text-[#1e382d]',
+    footerActionLink: 'text-[#245d43]',
+    footerActionText: 'text-[#6c756a]',
+    dividerText: 'text-[#6c756a]',
+    identityPreviewEditButton: 'text-[#245d43]',
+    formFieldSuccessText: 'text-[#245d43]',
+    alertText: 'text-[#1e382d]',
+    logoBox: 'h-12',
+    logoImage: 'h-10 w-10',
+    socialButtonsBlockButton: 'border-[#ded8ca] bg-white',
+    formButtonPrimary: 'bg-[#245d43] hover:bg-[#1b4a35]',
+    formFieldInput: 'border-[#ded8ca] bg-white',
+    footerAction: 'text-[#6c756a]',
+    dividerLine: 'bg-[#ded8ca]',
+    alert: 'border-[#ded8ca]',
+    otpCodeFieldInput: 'border-[#ded8ca]',
+    formFieldRow: 'text-[#1e382d]',
+    main: 'gap-4',
+  },
+};
 
 type TutorialDay = {
   dayNumber: number; state: 'complete' | 'available' | 'locked' | 'empty';
@@ -87,25 +152,9 @@ const apiCalendarTypes: Record<ActivityKind, ApiCalendarType> = {
   'Mini-lesson': 'mini_lesson',
 };
 
-/** The sign-in page, which lists every configured provider. */
+/** Keep post-sign-in destinations on this site. */
 function signInHref(returnTo: string) {
-  return `/?returnTo=${encodeURIComponent(returnTo)}`;
-}
-
-/** One button per configured sign-in provider (Replit first). */
-function SignInOptions({ returnTo }: { returnTo: string }) {
-  const providers = useGetAuthProviders({ query: { retry: false, staleTime: 60_000 } });
-  if (providers.isLoading) return <p className="small-muted" role="status">Loading sign-in options…</p>;
-  const buttons = signInButtons(providers.data?.providers ?? [], returnTo);
-  if (!buttons.length) {
-    return <p className="form-error" role="alert">{providers.isError ? 'Sign-in options couldn’t load. Refresh to try again.' : 'Sign-in isn’t set up here yet.'}</p>;
-  }
-  return <div className="signin-options">
-    {buttons.map((button) => <a key={button.id} className={`btn signin-submit signin-${button.variant}`} href={button.href} data-testid={`button-sign-in-${button.id}`}>
-      {button.text} <ArrowRight size={16} aria-hidden="true" />
-    </a>)}
-    {buttons.length > 1 && <p className="small-muted signin-note">Each sign-in option keeps its own calendars. Use the same one each time.</p>}
-  </div>;
+  return `/sign-in?redirect_url=${encodeURIComponent(returnTo)}`;
 }
 
 function getErrorStatus(error: unknown): number | undefined {
@@ -162,14 +211,37 @@ function LoadingPage({ message = 'Loading your calendars…' }: { message?: stri
 }
 
 function SignInRequired({ returnTo }: { returnTo: string }) {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) return <LoadingPage message="Checking your account…" />;
   return <main className="page">
     <section className="empty-state">
-      <p className="eyebrow">Your calendars are private</p>
-      <h1 className="display" style={{ fontSize: 34 }}>Sign in to continue.</h1>
-      <p className="body-copy">Sign in to open this page and manage your calendars.</p>
-      <SignInOptions returnTo={returnTo} />
+      {isSignedIn
+        ? <>
+            <p className="eyebrow">Account access</p>
+            <h1 className="display" style={{ fontSize: 34 }}>Your account could not be loaded.</h1>
+            <p className="body-copy">You are signed in, but this account does not have an available Day by Day profile yet.</p>
+          </>
+        : <>
+            <p className="eyebrow">Your calendars are private</p>
+            <h1 className="display" style={{ fontSize: 34 }}>Sign in to continue.</h1>
+            <p className="body-copy">Sign in to open this page and manage your calendars.</p>
+            <Link className="btn" href={signInHref(returnTo)} data-testid="link-sign-in-required">Sign in <ArrowRight size={15} /></Link>
+          </>}
     </section>
   </main>;
+}
+
+function SignOutButton({ user }: { user: CurrentUser }) {
+  const { signOut } = useClerk();
+  return <button
+    className="profile"
+    type="button"
+    onClick={() => void signOut({ redirectUrl: basePath || '/' })}
+    aria-label={`Sign out${user.displayName ? ` ${user.displayName}` : ''}`}
+    data-testid="link-sign-out"
+  >
+    {user.displayName?.trim().charAt(0).toUpperCase() || 'U'}
+  </button>;
 }
 
 function Header({ active, user }: { active?: 'dashboard' | 'create'; user?: CurrentUser }) {
@@ -181,8 +253,8 @@ function Header({ active, user }: { active?: 'dashboard' | 'create'; user?: Curr
       <Link href="/dashboard" aria-current={active === 'dashboard' ? 'page' : undefined} data-testid="link-calendars">My calendars</Link>
       <Link href="/create" aria-current={active === 'create' ? 'page' : undefined} data-testid="link-create">Create</Link>
       {user
-        ? <a className="profile" href="/api/logout" aria-label={`Sign out${user.displayName ? ` ${user.displayName}` : ''}`} data-testid="link-sign-out">{user.displayName?.trim().charAt(0).toUpperCase() || 'U'}</a>
-        : <a href={signInHref('/dashboard')} data-testid="link-sign-in">Sign in</a>}
+        ? <SignOutButton user={user} />
+        : <Link href={signInHref('/dashboard')} data-testid="link-sign-in">Sign in</Link>}
     </nav>
   </header>;
 }
@@ -191,22 +263,16 @@ function Shell({ children, active, user }: { children: ReactNode; active?: 'dash
   return <div className="daybyday"><Header active={active} user={user} />{children}</div>;
 }
 
-function SignIn() {
-  const [, setLocation] = useLocation();
-  const search = useSearch();
-  const query = new URLSearchParams(search);
-  const returnTo = query.get('returnTo') ?? '/dashboard';
-  const signInFailed = query.get('signin') === 'failed';
-  const account = useGetMe({ query: { retry: false, refetchOnWindowFocus: false } });
-  useEffect(() => {
-    if (account.data) setLocation('/dashboard');
-  }, [account.data, setLocation]);
+function HomePage() {
   return <div className="daybyday">
     <header className="topbar">
       <Link className="brand" href="/" data-testid="link-brand">
         <span className="brand-mark" aria-hidden="true">24</span><span className="brand-name">Day by Day</span>
       </Link>
-      <a className="nav" href="#signin-options" data-testid="link-sign-in-top">Sign in <ArrowRight size={14} aria-hidden="true" /></a>
+      <nav className="nav" aria-label="Account">
+        <Link href="/sign-in" data-testid="link-sign-in-top">Sign in</Link>
+        <Link className="btn" href="/sign-up" data-testid="link-sign-up-top">Get started <ArrowRight size={14} aria-hidden="true" /></Link>
+      </nav>
     </header>
     <main className="page signin">
       <section className="signin-art">
@@ -224,19 +290,107 @@ function SignIn() {
         <div className="signin-footer"><span className="initials">M</span><span>Made for curious minds and slow mornings</span></div>
       </section>
       <section className="signin-form" id="signin-options">
-        <span className="demo-note"><ShieldCheck size={13} aria-hidden="true" /> SIGN IN</span>
+        <span className="demo-note"><ShieldCheck size={13} aria-hidden="true" /> A DAILY RITUAL, MADE FOR YOU</span>
         <h2>Your next day<br />is waiting.</h2>
-        <p className="body-copy">Sign in to create and share calendars. Day by Day never sees your password; your sign-in provider handles it.</p>
-        {signInFailed && <p className="form-error" role="alert">Sign-in didn’t finish. Please try again.</p>}
-        {account.isLoading && <p className="small-muted" role="status">Checking your sign-in…</p>}
-        {account.isError && getErrorStatus(account.error) !== 401 && <p className="form-error" role="alert">{getErrorMessage(account.error, 'Sign-in is temporarily unavailable. Try again in a moment.')}</p>}
-        <SignInOptions returnTo={returnTo} />
+        <p className="body-copy">Create a small, thoughtful calendar around something you want to learn, practice, or make. Each day is yours to shape and share.</p>
+        <div className="signin-options">
+          <Link className="btn signin-submit" href="/sign-up" data-testid="button-create-account">Create your account <ArrowRight size={16} aria-hidden="true" /></Link>
+          <Link className="btn soft signin-submit" href="/guide" data-testid="link-calendar-guide">Explore the calendar guide</Link>
+        </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 34, color: '#92978b', fontSize: 10 }}>
           <span style={{ height: 1, background: '#e4dccd', flex: 1 }} />One small step at a time<span style={{ height: 1, background: '#e4dccd', flex: 1 }} />
         </div>
       </section>
     </main>
   </div>;
+}
+
+function SignInPage() {
+  const search = new URLSearchParams(useSearch());
+  const returnTo = search.get('redirect_url');
+  const redirectUrl =
+    returnTo && /^\/(?!\/)/.test(returnTo) ? returnTo : '/dashboard';
+  return <AuthPage eyebrow="SIGN IN" title="Your next day is waiting.">
+    <ClerkSignIn
+      routing="path"
+      path={`${basePath}/sign-in`}
+      signUpUrl={`${basePath}/sign-up`}
+      forceRedirectUrl={`${basePath}${redirectUrl}`}
+    />
+  </AuthPage>;
+}
+
+function SignUpPage() {
+  return <AuthPage eyebrow="CREATE YOUR ACCOUNT" title="Make room for a little wonder.">
+    <ClerkSignUp
+      routing="path"
+      path={`${basePath}/sign-up`}
+      signInUrl={`${basePath}/sign-in`}
+      forceRedirectUrl={`${basePath}/dashboard`}
+    />
+  </AuthPage>;
+}
+
+function AuthPage({ eyebrow, title, children }: { eyebrow: string; title: string; children: ReactNode }) {
+  return <div className="daybyday">
+    <header className="topbar">
+      <Link className="brand" href="/" data-testid="link-brand">
+        <span className="brand-mark" aria-hidden="true">24</span><span className="brand-name">Day by Day</span>
+      </Link>
+      <Link className="nav" href="/" data-testid="link-home">Home</Link>
+    </header>
+    <main className="page signin">
+      <section className="signin-art">
+        <p className="eyebrow">A gentler way to learn</p>
+        <h1 className="display">Make room for<br />a little wonder.</h1>
+        <p className="body-copy">Pick up where your next good habit begins. Twenty-four small steps, tucked into one lovely daily ritual.</p>
+        <div className="keepsake" aria-hidden="true">
+          <div className="paper">
+            <span className="paper-kicker">a little each day</span>
+            <div className="paper-grid">{Array.from({ length: 8 }, (_, i) => <span key={i}>{String(i + 1).padStart(2, '0')}</span>)}</div>
+            <span className="paper-title">Day by Day</span>
+          </div>
+          <span className="seal" aria-hidden="true">24</span>
+        </div>
+      </section>
+      <section className="signin-form">
+        <span className="demo-note"><ShieldCheck size={13} aria-hidden="true" /> {eyebrow}</span>
+        <h2>{title}</h2>
+        {children}
+      </section>
+    </main>
+  </div>;
+}
+
+function HomeRedirect() {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) return <LoadingPage message="Getting Day by Day ready…" />;
+  return isSignedIn ? <Redirect to="/dashboard" /> : <HomePage />;
+}
+
+function ProtectedPage({ children, returnTo }: { children: ReactNode; returnTo: string }) {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) return <LoadingPage message="Checking your account…" />;
+  return isSignedIn ? <>{children}</> : <div className="daybyday"><Header /><SignInRequired returnTo={returnTo} /></div>;
+}
+
+function ClerkQueryClientCacheInvalidator() {
+  const { addListener } = useClerk();
+  const client = useQueryClient();
+  const prevUserIdRef = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    const unsubscribe = addListener(({ user }) => {
+      const userId = user?.id ?? null;
+      if (prevUserIdRef.current !== undefined && prevUserIdRef.current !== userId) {
+        client.clear();
+      }
+      prevUserIdRef.current = userId;
+    });
+    return unsubscribe;
+  }, [addListener, client]);
+
+  return null;
 }
 
 function Dashboard() {
@@ -955,15 +1109,25 @@ function Router() {
     // survives a page crash.
     <RoutedErrorBoundary>
       <Switch>
-        <Route path="/" component={SignIn} />
-        <Route path="/dashboard" component={Dashboard} />
-        <Route path="/create" component={Generator} />
+        <Route path="/" component={HomeRedirect} />
+        <Route path="/sign-in/*?" component={SignInPage} />
+        <Route path="/sign-up/*?" component={SignUpPage} />
+        <Route path="/dashboard">
+          <ProtectedPage returnTo="/dashboard"><Dashboard /></ProtectedPage>
+        </Route>
+        <Route path="/create">
+          <ProtectedPage returnTo="/create"><Generator /></ProtectedPage>
+        </Route>
         <Route path="/guide/day/:dayNumber" component={TutorialDayEntry} />
         <Route path="/guide" component={TutorialCalendarPage} />
         <Route path="/share/:shareToken/day/:dayNumber" component={SharedDayEntry} />
         <Route path="/share/:shareToken" component={SharedCalendarPage} />
-        <Route path="/calendar/:calendarId/day/:dayNumber" component={CalendarDayEntry} />
-        <Route path="/calendar/:calendarId" component={CalendarPage} />
+        <Route path="/calendar/:calendarId/day/:dayNumber">
+          {(params) => <ProtectedPage returnTo={`/calendar/${params.calendarId}/day/${params.dayNumber}`}><CalendarDayEntry /></ProtectedPage>}
+        </Route>
+        <Route path="/calendar/:calendarId">
+          {(params) => <ProtectedPage returnTo={`/calendar/${params.calendarId}`}><CalendarPage /></ProtectedPage>}
+        </Route>
         <Route component={NotFound} />
       </Switch>
     </RoutedErrorBoundary>
@@ -975,16 +1139,38 @@ function RoutedErrorBoundary({ children }: { children: ReactNode }) {
   return <ErrorBoundary resetKey={location}>{children}</ErrorBoundary>;
 }
 
+function ClerkProviderWithRoutes() {
+  const [, setLocation] = useLocation();
+  return (
+    <ClerkProvider
+      publishableKey={clerkPubKey}
+      proxyUrl={clerkProxyUrl}
+      appearance={clerkAppearance}
+      signInUrl={`${basePath}/sign-in`}
+      signUpUrl={`${basePath}/sign-up`}
+      localization={{
+        signIn: { start: { title: 'Welcome back', subtitle: 'Sign in to access your calendars' } },
+        signUp: { start: { title: 'Create your account', subtitle: 'Start a daily ritual with Day by Day' } },
+      }}
+      routerPush={(to) => setLocation(stripBase(to))}
+      routerReplace={(to) => setLocation(stripBase(to), { replace: true })}
+    >
+      <QueryClientProvider client={queryClient}>
+        <ClerkQueryClientCacheInvalidator />
+        <TooltipProvider>
+          <Router />
+          <Toaster />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </ClerkProvider>
+  );
+}
+
 function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
-          <Router />
-        </WouterRouter>
-        <Toaster />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <WouterRouter base={basePath}>
+      <ClerkProviderWithRoutes />
+    </WouterRouter>
   );
 }
 

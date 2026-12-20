@@ -2,7 +2,7 @@ import { Router, type IRouter } from "express";
 import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { GetMeResponse } from "@workspace/api-zod";
 import { calendarsTable, db, generationEventsTable } from "@workspace/db";
-import { requireAuth } from "../lib/auth";
+import { requireAuth } from "../lib/clerkAuth";
 import {
   checkCreateEligibility,
   nextEligibleGenerationAt,
@@ -11,7 +11,13 @@ import {
 const router: IRouter = Router();
 
 router.get("/me", requireAuth, async (req, res) => {
-  const user = req.user!;
+  const user = req.dbUser!;
+  const claims = req.clerkSessionClaims;
+  const firstName =
+    typeof claims?.firstName === "string" ? claims.firstName : "";
+  const lastName =
+    typeof claims?.lastName === "string" ? claims.lastName : "";
+  const displayName = `${firstName} ${lastName}`.trim();
   const now = new Date();
   const [last] = await db
     .select({ createdAt: generationEventsTable.createdAt })
@@ -40,9 +46,9 @@ router.get("/me", requireAuth, async (req, res) => {
   res.json(
     GetMeResponse.parse({
       id: user.id,
-      displayName: user.displayName,
-      email: user.email,
-      profileImageUrl: user.profileImageUrl,
+      displayName,
+      email: typeof claims?.email === "string" ? claims.email : null,
+      profileImageUrl: null,
       plan: user.plan,
       canCreateCalendar: eligibility.ok,
       createBlockedReason: eligibility.ok ? null : eligibility.reason,

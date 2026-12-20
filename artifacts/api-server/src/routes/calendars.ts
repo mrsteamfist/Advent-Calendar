@@ -25,7 +25,7 @@ import {
   db,
   generationEventsTable,
 } from "@workspace/db";
-import { requireAuth } from "../lib/auth";
+import { requireAuth } from "../lib/clerkAuth";
 import {
   ensureCalendarGeneration,
   startCalendarGeneration,
@@ -138,7 +138,7 @@ router.get("/calendars", async (req, res) => {
     .from(calendarsTable)
     .where(
       and(
-        eq(calendarsTable.ownerId, req.user!.id),
+        eq(calendarsTable.ownerId, req.dbUser!.id),
         isNull(calendarsTable.deletedAt),
       ),
     )
@@ -151,7 +151,7 @@ router.get("/calendars", async (req, res) => {
 router.post("/calendars", async (req, res) => {
   const body = parseOrReject(res, CreateCalendarBody, req.body);
   if (!body) return;
-  const user = req.user!;
+  const user = req.dbUser!;
 
   const allowed = await enforceModeration(res, [
     body.title,
@@ -244,7 +244,7 @@ router.post("/calendars", async (req, res) => {
 router.get("/calendars/:calendarId", async (req, res) => {
   const params = parseOrReject(res, GetCalendarParams, req.params);
   if (!params) return;
-  const detail = await loadDetail(db, params.calendarId, req.user!.id);
+  const detail = await loadDetail(db, params.calendarId, req.dbUser!.id);
   if (!detail) {
     sendError(res, 404, "not_found", "Calendar not found.");
     return;
@@ -257,7 +257,7 @@ router.patch("/calendars/:calendarId", async (req, res) => {
   if (!params) return;
   const body = parseOrReject(res, UpdateCalendarBody, req.body);
   if (!body) return;
-  const ownerId = req.user!.id;
+  const ownerId = req.dbUser!.id;
 
   const textParts: Array<string | null | undefined> = [
     body.title,
@@ -362,7 +362,7 @@ router.patch("/calendars/:calendarId", async (req, res) => {
 router.post("/calendars/:calendarId/preview", async (req, res) => {
   const params = parseOrReject(res, GetCalendarParams, req.params);
   if (!params) return;
-  const ownerId = req.user!.id;
+  const ownerId = req.dbUser!.id;
 
   const outcome = await db.transaction(async (tx) => {
     const [calendar] = await tx
@@ -434,7 +434,7 @@ router.post("/calendars/:calendarId/preview", async (req, res) => {
 router.post("/calendars/:calendarId/generate", async (req, res) => {
   const params = parseOrReject(res, GetCalendarParams, req.params);
   if (!params) return;
-  const ownerId = req.user!.id;
+  const ownerId = req.dbUser!.id;
 
   const outcome = await db.transaction(async (tx) => {
     const [calendar] = await tx
@@ -480,7 +480,7 @@ router.get("/calendars/:calendarId/days/:dayNumber/image", async (req, res) => {
   const [calendar] = await db
     .select({ id: calendarsTable.id })
     .from(calendarsTable)
-    .where(ownedCalendar(params.calendarId, req.user!.id));
+    .where(ownedCalendar(params.calendarId, req.dbUser!.id));
   const image = calendar
     ? await loadCurrentDayImage(calendar.id, params.dayNumber)
     : null;
@@ -519,7 +519,7 @@ router.post("/calendars/:calendarId/publish", async (req, res) => {
     );
     return;
   }
-  const ownerId = req.user!.id;
+  const ownerId = req.dbUser!.id;
 
   const outcome = await db.transaction(async (tx) => {
     const [calendar] = await tx
@@ -598,7 +598,7 @@ router.delete("/calendars/:calendarId", async (req, res) => {
   const deleted = await db
     .update(calendarsTable)
     .set({ deletedAt: new Date(), shareToken: null, updatedAt: new Date() })
-    .where(ownedCalendar(params.calendarId, req.user!.id))
+    .where(ownedCalendar(params.calendarId, req.dbUser!.id))
     .returning({ id: calendarsTable.id });
   if (!deleted.length) {
     sendError(res, 404, "not_found", "Calendar not found.");

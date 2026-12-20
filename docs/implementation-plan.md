@@ -18,18 +18,21 @@ Status labels used below:
 
 - **Phase 1 backend: implemented and connected to development Postgres.** The
   schema (`users`, `sessions`, `calendars`, `calendar_days`,
-  `generation_events`) is applied. Replit Auth, `/api/me`, owner calendar
+  `generation_events`) is applied. Clerk auth, `/api/me`, owner calendar
   routes, and the public shared-calendar route are running.
 - **What is verified:** API rule tests pass. On Replit, `/api/healthz` returns
   200, unauthenticated `/api/me` and `/api/calendars` return 401, an invalid
-  share link returns 404, and `/api/login` starts the Replit sign-in redirect.
-- **Phase 1 frontend: connected.** The sign-in page uses Replit Auth; the
+  share link returns 404. The Development sign-in page renders managed Apple,
+  Google, and X options.
+- **Phase 1 frontend: connected.** The sign-in page uses Clerk; the
   dashboard reads the signed-in user and owned calendars; calendar drafts are
   created through the API and stored in Postgres; owner detail, delete, and
   public share-link views use API data. The static guide and example preview
   remain local UI content.
-- **Still needs end-to-end verification:** complete a real OAuth sign-in and
-  create a calendar as a signed-in user. The preview browser used for visual
+- **Still needs end-to-end verification:** the Development owner authorized
+  clearing the migrated account's prior calendar rows after the ownership
+  check, so those calendars are no longer available to load. Authenticated
+  access for that account was not tested.
   checks cannot sign in. Test concurrent-create locking on real Postgres once
   signed-in account flows are available.
 - **AI generation and sharing: connected (2026-12-14).** Day content is
@@ -147,13 +150,13 @@ Status labels used below:
 
 | Area | State |
 | --- | --- |
-| `artifacts/advent-calendar-prototype` | Vite + React UI ("Day by Day"). Uses generated API hooks for Replit sign-in state, owned calendar listing, draft creation, owner detail/delete, and public share views. The guide and sample first-day preview are local example content. |
+| `artifacts/advent-calendar-prototype` | Vite + React UI ("Day by Day"). Uses Clerk sign-in and generated API hooks for owned calendar listing, draft creation, owner detail/delete, and public share views. The guide and sample first-day preview are local example content. |
 | `artifacts/mockup-sandbox` | Design canvas mockups (SignIn, Dashboard, Generator, CalendarGuide). Reference only, not shipped. |
-| `artifacts/api-server` | Express 5 server: health, Replit Auth, `/me`, calendar CRUD and publish, public shared view. Rules in `src/lib/rules.ts`. Reads `PORT` (artifact `localPort` 8080) and requires `DATABASE_URL` and `SESSION_SECRET` at startup. |
+| `artifacts/api-server` | Express 5 server: health, Clerk auth, `/me`, calendar CRUD and publish, public shared view. Rules in `src/lib/rules.ts`. Reads `PORT` (artifact `localPort` 8080) and requires `DATABASE_URL` at startup. |
 | `lib/db` | Drizzle + `pg` wired to `DATABASE_URL`. Phase 1 tables are defined in `src/schema/` and applied to the development database. |
 | `lib/api-spec` | `openapi.yaml` covers the Phase 1 API; Orval generates `lib/api-zod` and `lib/api-client-react`. |
 | `scripts/post-merge.sh` | Runs `pnpm install` and `pnpm --filter db push` after every merge. **This fails if no database is provisioned**, because `drizzle.config.ts` throws without `DATABASE_URL`. |
-| Auth | Replit Auth in the API; the UI links to `/api/login`. OAuth callback and signed-in UI still need end-to-end verification. |
+| Auth | Replit-managed Clerk in the API and web UI. The built-in Clerk sign-in widget reads enabled providers from the matching Clerk environment. |
 | AI | No runtime generation yet. The creator's sample preview is local content; AI work remains Phase 3. |
 | Image storage | None. |
 
@@ -205,82 +208,24 @@ changes often. The relevant Replit docs are linked at the end of this section.
    generated migrations (`drizzle-kit generate` + checked-in SQL) so
    production changes are reviewable.
 
-### 2.4 Other secrets to add (in Replit Secrets)
+### 2.4 Authentication (current)
 
-| Secret | Purpose | When needed |
-| --- | --- | --- |
-| `SESSION_SECRET` | Signs session cookies. **The API will not start without it**, in the workspace or the published app | Now |
-| AI provider key, e.g. `ANTHROPIC_API_KEY` | Text generation | Phase 3 |
-| Image provider key | Theme thumbnails and day images | Phase 3 |
-| Billing keys (provider undecided) | Paid plans | Phase 4 |
+The app uses Replit-managed Clerk. Development and Production have separate
+provider settings and user stores. Configure providers in the workspace Auth
+pane for the intended environment; do not add app-owned Google or Apple OAuth
+credentials, callback routes, or provider secrets. The web app renders Clerk's
+built-in sign-in component, and Clerk controls which enabled providers appear.
 
-Replit Auth uses `REPL_ID`, which Replit provides, as its client id. No
-client secret is needed (public client with PKCE). Without `REPL_ID`,
-`/api/login` returns 503.
+The local `users` table remains the source of app ownership and relationships.
+For migrated users, the Clerk session's legacy `sessionClaims.userId` resolves
+the original local user row, preserving calendar ownership. New-user JIT
+provisioning uses the authenticated subject ID only. Do not link accounts by
+email or remove user/calendar records during auth changes. See
+[`clerk-auth-rollback.md`](./clerk-auth-rollback.md) before any rollback.
 
-### 2.4.1 Sign-in providers: Replit, Google, Sign in with Apple
-
-Replit stays first-class and unchanged (`/api/login`, `/api/callback`,
-`/api/logout`; user ids are the Replit subject, so existing users, sessions
-and calendar ownership carry over). Google and Apple are optional: each
-appears on the sign-in page only when **all** of its secrets are set
-(`GET /api/auth/providers`). Code: `artifacts/api-server/src/lib/oauthProviders.ts`.
-
-**Accounts are separate per provider.** Google users are `google:<sub>`,
-Apple users `apple:<sub>`. There is no linking, and never by email (Apple's
-private relay addresses included): the same person signing in with Replit
-and with Google has two accounts with separate calendars. The sign-in page
-says "Each sign-in option keeps its own calendars." Linking would need a new,
-explicit flow in which the user proves both accounts while signed in; none
-exists.
-
-Security: Google uses the authorization code flow with PKCE (S256), state
-and nonce. Apple uses state and nonce with a five-minute ES256 client secret
-and `form_post`; its state/nonce ride in a signed, HttpOnly, Secure,
-SameSite=None cookie (`dbd.apple_tx`, path `/api/auth/apple`, ten minutes,
-single use) because Apple's callback is a cross-site POST that doesn't carry
-the Lax session cookie. ID tokens are verified by `openid-client` (issuer,
-audience, signature via the provider's JWKS, expiry, nonce). Sessions are
-regenerated on sign-in. Plain-http issuers are refused except on loopback
-(tests).
-
-**Secrets.** Set them in Replit for the workspace (development) and again
-in the deployment's secrets (production). Never commit them or paste them
-into chat.
-
-| Secret | Value | Where it comes from |
-| --- | --- | --- |
-| `GOOGLE_OAUTH_CLIENT_ID` | OAuth client ID | Google Cloud Console, APIs & Services, Credentials, "OAuth client ID", type **Web application** |
-| `GOOGLE_OAUTH_CLIENT_SECRET` | Its client secret | Same client |
-| `APPLE_SIGNIN_SERVICES_ID` | The **Services ID** identifier (e.g. `com.yourco.daybyday.web`), not the App ID | Apple Developer, Identifiers, Services IDs |
-| `APPLE_SIGNIN_TEAM_ID` | 10-character Team ID | Apple Developer, Membership |
-| `APPLE_SIGNIN_KEY_ID` | Key ID of the Sign in with Apple key | Apple Developer, Keys |
-| `APPLE_SIGNIN_PRIVATE_KEY` | Full contents of the downloaded `.p8` (PEM). Multi-line, or one line with `\n` | Downloaded once when the key is created |
-
-Don't set `GOOGLE_ISSUER_URL` or `APPLE_ISSUER_URL` in Replit; they exist
-only so tests can point at a mock provider.
-
-**Callback URLs.** Register one per domain; dev and production differ.
-`<domain>` is the host the app is served from, e.g. the `*.replit.dev`
-workspace URL and the published domain.
-
-- Google: under **Authorized redirect URIs**, add
-  `https://<domain>/api/auth/google/callback` for each domain. No
-  JavaScript origins are needed (server-side flow). On the OAuth consent
-  screen, use scopes `openid`, `email` and `profile`. While the app is in
-  "Testing", only listed test users can sign in.
-- Apple: on the Services ID, enable Sign in with Apple, choose the primary
-  App ID, then add each domain (no scheme) under **Domains and Subdomains**
-  and `https://<domain>/api/auth/apple/callback` under **Return URLs**.
-  Apple requires https and won't accept localhost. The key needs "Sign in
-  with Apple" enabled for that App ID.
-
-**Owner actions (not done by us).** Create or choose the Google Cloud
-project and OAuth client. Have an Apple Developer Program membership (paid,
-the owner's account) and create the App ID, Services ID and key. Add the
-secrets in Replit for dev and for the deployment, register both callback
-domains, and restart the API server. Nothing was provisioned or purchased
-under our account.
+Other secrets and integration setup for AI, image storage, and billing belong
+to their respective phases below; do not use the old custom Google/Apple
+provider secrets or `/api/auth/*` callback instructions from prior drafts.
 
 ### 2.5 Object storage for images
 
@@ -307,10 +252,13 @@ Replit docs:
 
 ## 3. Architecture choices
 
-### 3.1 Auth (Proposed)
+### 3.1 Auth (Current)
 
-- Use Replit Auth (OpenID Connect) with server-side sessions stored in
-  Postgres (`sessions` table). It is the lowest-setup option on Replit.
+- Use Replit-managed Clerk for sign-in and sessions. Configure managed
+  providers separately for Development and Production; do not add custom
+  Google/Apple OAuth routes or secrets.
+- Keep the local `users` table and preserve migrated IDs used by calendar
+  ownership. Do not automatically link accounts by email.
 - Viewing a published calendar by share link must work **without** signing
   in (Confirmed).
 - Multiple accounts per person are allowed and must not be blocked
@@ -476,8 +424,8 @@ generated files by hand.
 
 1. **Foundation:** Replit DB setup (section 2), schema for `users`,
    `calendars`, `calendar_days`, `generation_events`, and auth. Replace the
-   prototype's demo login and hard-coded collection with `GET /api/me` and
-   `GET /api/calendars`.
+   prototype's demo login and hard-coded collection with Clerk sign-in,
+   `GET /api/me`, and `GET /api/calendars`.
 2. **Manual drafts and sharing:** create, edit, publish and delete with
    hand-written day content, the share page, and server-side day locking. This
    proves the full lifecycle before AI is involved.

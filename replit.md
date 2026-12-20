@@ -13,8 +13,7 @@ Users create a 24-day learning calendar with AI-generated daily activities and t
 - `pnpm --filter @workspace/db run push` — push DB schema changes to the **development** database
 - `pnpm --filter @workspace/api-server run test` — unit tests plus an end-to-end API test (`src/e2e.test.ts`: create → AI-generate 24 days → publish → public share link → delete). The e2e test runs the real app against an in-memory Postgres (PGlite) with fake AI/moderation, so it never touches the dev database or spends AI credits
 - Required env: `DATABASE_URL` — Postgres connection string, provided by Replit's Database tool (do not add it as a manual secret)
-- Required env: `SESSION_SECRET` — any long random string in Replit Secrets; the API refuses to start without it
-- Provided by Replit: `REPL_ID` (enables Replit Auth sign-in at `/api/login`)
+- Authentication: Clerk handles sign-in and sessions; the API keeps app-specific user records in PostgreSQL
 - Required for AI: Replit's **OpenAI AI Integration** (`AI_INTEGRATIONS_OPENAI_BASE_URL`, `AI_INTEGRATIONS_OPENAI_API_KEY`) generates day content; Replit's **OpenRouter AI Integration** (`AI_INTEGRATIONS_OPENROUTER_BASE_URL`, `AI_INTEGRATIONS_OPENROUTER_API_KEY`) runs content moderation. Both are injected by Replit; no API keys of your own. Without them the API still starts, but generating or saving text returns 503 with a setup message
 - Optional env: `AI_GENERATION_MODEL` overrides the text model (default in `src/lib/generator.ts`)
 
@@ -30,7 +29,7 @@ Users create a 24-day learning calendar with AI-generated daily activities and t
 ## Where things live
 
 - `artifacts/advent-calendar-prototype` — the web app; account and calendar screens use generated API hooks, while the guide/sample preview is local content
-- `artifacts/api-server` — Express API, routes in `src/routes/`; product rules in `src/lib/rules.ts`; Replit Auth in `src/lib/auth.ts`
+- `artifacts/api-server` — Express API, routes in `src/routes/`; product rules in `src/lib/rules.ts`; Clerk middleware in `src/lib/clerkAuth.ts`
 - `artifacts/mockup-sandbox` — design mockups, reference only
 - `lib/db/src/schema/` — DB schema source of truth (one file per table)
 - `lib/api-spec/openapi.yaml` — API contract source of truth; `lib/api-zod` and `lib/api-client-react` are generated from it
@@ -40,6 +39,9 @@ Users create a 24-day learning calendar with AI-generated daily activities and t
 
 - Published calendars are immutable snapshots; all editing happens in `draft` status.
 - Two permission paths: owner routes need a session; `/api/shared/:shareToken` is public and read-only.
+- Authentication uses Replit-managed Clerk. Provider settings are separate for Development and Production; do not assume Development settings apply to Production.
+- Migrated accounts resolve local ownership through the legacy ID in Clerk `sessionClaims.userId`. Preserve the existing user and calendar rows, and never link accounts by email alone.
+- See `docs/clerk-auth-rollback.md` before considering an auth rollback. A code checkpoint alone does not restore the platform's auth state.
 - Rules (publish immutability, day locking, content moderation) are enforced server-side; locked days' content is never sent to the client.
 - Calendar-count limits are **off** at the owner's request: `ACTIVE_PLAN_LIMITS` in `src/lib/rules.ts` is unlimited for every plan. The design's free-plan rules (1 calendar, 25-day interval) live in `PRODUCT_DESIGN_PLAN_LIMITS` if they are wanted again.
 - AI runs only on the server. The browser fills a draft by calling `POST /api/calendars/:id/days/:n/generate` for each empty day (3 at a time); each call moderates the input, generates the day, moderates the output, then saves it.
@@ -48,7 +50,7 @@ Users create a 24-day learning calendar with AI-generated daily activities and t
 
 ## Product
 
-_Working flow: Replit sign-in → create a calendar → AI writes all 24 days (each day can be regenerated with extra guidance) → publish with a start date and time zone → copy/share the public link, which anyone can open without signing in → delete revokes the link. Not built yet: AI images (art/build/recipe pictures and theme thumbnails), a "Shared with me" list, viewer progress, and billing. See the design and implementation docs for the target product._
+_Working flow: sign in → create a calendar → AI writes all 24 days (each day can be regenerated with extra guidance) → publish with a start date and time zone → copy/share the public link, which anyone can open without signing in → delete revokes the link. Not built yet: AI images (art/build/recipe pictures and theme thumbnails), a "Shared with me" list, viewer progress, and billing. See the design and implementation docs for the target product._
 
 ## User preferences
 

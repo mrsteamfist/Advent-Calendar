@@ -16,13 +16,11 @@
  */
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { createHmac, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 
-const SESSION_SECRET = "e2e-test-session-secret";
 const BLOCKED_TOPIC = "forbidden-test-topic";
 
 type Json = Record<string, any>;
@@ -144,7 +142,7 @@ function gatedAi() {
 
 async function fetchImage(path: string, cookie?: string) {
   const res = await fetch(`${baseUrl}/api${path}`, {
-    headers: cookie ? { cookie } : {},
+    headers: cookie ? { "x-test-user-id": cookie } : {},
   });
   return {
     status: res.status,
@@ -165,36 +163,9 @@ async function applySchema(db: PGlite) {
   for (const statement of statements) await db.exec(statement);
 }
 
-/** A signed-in session, made the way express-session would store it. */
+/** Return the stable local identity expected by this request's test header. */
 async function signIn(userId: string): Promise<string> {
-  await pglite.query(
-    `insert into users (id, display_name, email) values ($1, $2, $3)`,
-    [userId, "Test User", `${userId}@example.com`],
-  );
-  const sid = randomUUID();
-  const expires = new Date(Date.now() + 60 * 60 * 1000);
-  await pglite.query(
-    `insert into sessions (sid, sess, expire) values ($1, $2, $3)`,
-    [
-      sid,
-      JSON.stringify({
-        cookie: {
-          originalMaxAge: 3_600_000,
-          expires: expires.toISOString(),
-          httpOnly: true,
-          path: "/",
-          sameSite: "lax",
-        },
-        userId,
-      }),
-      expires,
-    ],
-  );
-  const signature = createHmac("sha256", SESSION_SECRET)
-    .update(sid)
-    .digest("base64")
-    .replace(/=+$/, "");
-  return `dbd.sid=${encodeURIComponent(`s:${sid}.${signature}`)}`;
+  return userId;
 }
 
 async function api(
@@ -205,7 +176,7 @@ async function api(
   const res = await fetch(`${baseUrl}/api${path}`, {
     method,
     headers: {
-      ...(options.cookie ? { cookie: options.cookie } : {}),
+      ...(options.cookie ? { "x-test-user-id": options.cookie } : {}),
       ...(options.body !== undefined
         ? { "content-type": "application/json" }
         : {}),
@@ -243,14 +214,14 @@ before(async () => {
 
   process.env["DATABASE_URL"] =
     `postgresql://postgres:postgres@${socketServer.getServerConn()}/postgres?sslmode=disable`;
-  process.env["SESSION_SECRET"] = SESSION_SECRET;
+  process.env["NODE_ENV"] = "test";
   process.env["LOG_LEVEL"] = "silent";
   // PGlite has one session; concurrent pooled connections would interleave.
   process.env["DATABASE_POOL_MAX"] = "1";
   delete process.env["AI_INTEGRATIONS_OPENAI_BASE_URL"];
   delete process.env["AI_INTEGRATIONS_OPENAI_API_KEY"];
 
-  // Import only after the env is set: the db and session modules read it on load.
+  // Import only after the test database and test auth mode are configured.
   const { default: app } = await import("./app.ts");
   const { pool } = await import("@workspace/db");
   const generator = await import("./lib/generator.ts");
@@ -972,7 +943,7 @@ describe("calendar length: 12 or 24 days", () => {
     assert.equal(patch.status, 400, patch.text);
     assert.match(patch.body.message, /has 12 days/);
     const image = await fetch(`${baseUrl}/api/calendars/${twelveId}/days/13/image`, {
-      headers: { cookie: owner },
+      headers: { "x-test-user-id": owner },
     });
     assert.equal(image.status, 404);
   });
@@ -1316,7 +1287,7 @@ describe("Art and Build pictures for every day", () => {
     assert.match(final, /Subject: Art scene for day 12/);
     assert.match(final, /coloring page/);
     const image = await fetch(`${baseUrl}/api/calendars/${id}/days/12/image`, {
-      headers: { cookie: owner },
+      headers: { "x-test-user-id": owner },
     });
     assert.equal(image.status, 200);
     assert.deepEqual(Buffer.from(await image.arrayBuffer()), FAKE_PNG);
