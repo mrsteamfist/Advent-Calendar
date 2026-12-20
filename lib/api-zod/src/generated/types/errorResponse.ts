@@ -7,7 +7,7 @@
  */
 
 export interface ErrorResponse {
-  /** Machine-readable code, e.g. unauthorized, not_found, validation_error, calendar_published, incomplete_days, free_calendar_limit, paid_calendar_limit, generation_interval. */
+  /** Machine-readable code, e.g. unauthorized, not_found, validation_error, calendar_published, incomplete_days, generation_interval, free_calendar_pending, preview_approved, preview_changed, preview_not_ready, preview_expired, calendar_approved. */
   error: string;
   message: string;
   nextEligibleAt?: Date;

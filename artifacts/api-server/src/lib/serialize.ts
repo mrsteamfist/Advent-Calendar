@@ -20,6 +20,8 @@ export function toSummary(c: Calendar, now: Date) {
         ? unlockedDayCount(c.startDate, c.timeZone, now, c.dayCount)
         : 0,
     createdAt: c.createdAt,
+    updatedAt: c.updatedAt,
+    approvedAt: c.approvedAt,
   };
 }
 

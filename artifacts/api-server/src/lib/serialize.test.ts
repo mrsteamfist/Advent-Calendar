@@ -22,6 +22,7 @@ const calendar = {
   startDate: "2026-12-01",
   timeZone: "America/New_York",
   shareToken: "tok",
+  approvedAt: new Date(),
   publishedAt: new Date(),
   deletedAt: null,
   createdAt: new Date(),

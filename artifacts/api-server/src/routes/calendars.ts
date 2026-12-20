@@ -1,15 +1,16 @@
 /**
- * Owner-only calendar management. Every query is scoped to the signed-in
- * owner and excludes soft-deleted rows; another user's calendar is a 404.
+ * Owner-only management of committed calendars (lib/committed.ts). Every
+ * query is scoped to the signed-in owner, excludes soft-deleted rows and
+ * never matches an unapproved Day 1 preview; another user's calendar is a
+ * 404. New calendars start at POST /previews and become calendars when their
+ * Day 1 is approved (routes/previews.ts). Nothing here can replace Day 1,
+ * restart a calendar or charge the allowance.
  */
-import { Router, type IRouter, type Response } from "express";
-import { and, count, desc, eq, isNull } from "drizzle-orm";
+import { Router, type IRouter } from "express";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import {
-  CreateCalendarBody,
-  CreateCalendarResponse,
   GenerateCalendarResponse,
   GetCalendarDayImageParams,
-  PreviewCalendarResponse,
   GetCalendarParams,
   GetCalendarResponse,
   ListCalendarsResponse,
@@ -18,145 +19,36 @@ import {
   UpdateCalendarBody,
   UpdateCalendarResponse,
 } from "@workspace/api-zod";
-import {
-  calendarDaysTable,
-  calendarsTable,
-  dayImagesTable,
-  db,
-} from "@workspace/db";
-import {
-  checkCalendarAllowance,
-  hasPaidCalendar,
-  lastCountedCreationAt,
-  lockAllowance,
-  spendCalendarAllowance,
-} from "../lib/allowance.ts";
+import { calendarDaysTable, calendarsTable, db } from "@workspace/db";
+import { finalizeFreeUsage, lockAllowance } from "../lib/allowance.ts";
 import { requireAuth } from "../lib/clerkAuth";
 import {
   ensureCalendarGeneration,
   startCalendarGeneration,
 } from "../lib/calendarGeneration";
+import { committedSql, livePreviewSql } from "../lib/committed.ts";
 import { typeIsImageFirst } from "../lib/dayContent.ts";
-import {
-  buildDayImagePrompt,
-  flattenGeneratedDayForModeration,
-  generateCalendarDayContent,
-  generateDayImage,
-  GenerationError,
-  type GeneratedImage,
-} from "../lib/generator";
-import { loadCurrentDayImage, storeDayImage } from "../lib/dayImages";
+import { loadCurrentDayImage } from "../lib/dayImages";
 import { parseOrReject, sendError } from "../lib/http";
-import { logger } from "../lib/logger";
-import { moderateText, ModerationUnavailableError } from "../lib/moderation.ts";
+import { dayNumbers, isValidTimeZone, newShareToken } from "../lib/rules.ts";
+import { dayHasContent, toSummary } from "../lib/serialize";
 import {
-  checkCreateEligibility,
-  DEFAULT_DAY_COUNT,
-  dayNumbers,
-  isValidTimeZone,
-  newShareToken,
-} from "../lib/rules.ts";
-import {
-  dayHasContent,
-  canReplaceDay1,
-  toDetail,
-  toSummary,
-} from "../lib/serialize";
+  enforceModeration,
+  loadDetailWhere,
+  ownedCalendar,
+  ownedRow,
+  type Tx,
+} from "./calendarShared";
 
 const router: IRouter = Router();
 router.use("/calendars", requireAuth);
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-function ownedCalendar(id: string, ownerId: string) {
-  return and(
-    eq(calendarsTable.id, id),
-    eq(calendarsTable.ownerId, ownerId),
-    isNull(calendarsTable.deletedAt),
-  );
+function loadDetail(tx: Tx | typeof db, id: string, ownerId: string) {
+  return loadDetailWhere(tx, ownedCalendar(id, ownerId));
 }
-
-async function loadDetail(tx: Tx | typeof db, id: string, ownerId: string) {
-  const [calendar] = await tx
-    .select()
-    .from(calendarsTable)
-    .where(ownedCalendar(id, ownerId));
-  if (!calendar) return null;
-  ensureCalendarGeneration(calendar);
-  const days = await tx
-    .select()
-    .from(calendarDaysTable)
-    .where(eq(calendarDaysTable.calendarId, id));
-  return toDetail(calendar, days, new Date());
-}
-
-async function enforceModeration(
-  res: Response,
-  parts: Array<string | null | undefined>,
-): Promise<boolean> {
-  try {
-    const verdict = await moderateText(parts);
-    if (!verdict.allowed) {
-      sendError(res, 422, verdict.code, verdict.message);
-      return false;
-    }
-    return true;
-  } catch (error) {
-    logger.error({ err: error }, "content moderation failed");
-    const message =
-      error instanceof ModerationUnavailableError
-        ? error.message
-        : "Content safety check is temporarily unavailable. Please try again in a moment.";
-    sendError(res, 503, "moderation_unavailable", message);
-    return false;
-  }
-}
-
-const FREE_CALENDAR_RULE =
-  "You can create one free calendar every 25 days, whether you choose 12 or 24 days.";
 
 const PUBLISHED_MESSAGE =
   "Published calendars can't be changed. Create a new calendar instead.";
-
-/** 403 for the free allowance, with the date the next calendar is allowed. */
-function sendIntervalBlocked(res: Response, nextEligibleAt: Date) {
-  // The website shows this date in the viewer's own locale and time zone.
-  const when = nextEligibleAt.toLocaleString("en-US", {
-    dateStyle: "long",
-    timeStyle: "short",
-    timeZone: "UTC",
-  });
-  sendError(
-    res,
-    403,
-    "generation_interval",
-    `${FREE_CALENDAR_RULE} Your next free calendar can be created from ${when} UTC. Your existing calendars are still available.`,
-    { nextEligibleAt },
-  );
-}
-
-function sendBusy(res: Response, status: "previewing" | "generating") {
-  sendError(
-    res,
-    409,
-    "generation_in_progress",
-    status === "previewing"
-      ? "Your Day 1 preview is still being written. Try again when it is ready."
-      : "Your calendar is still being written. Try again when it is finished.",
-  );
-}
-
-/** Remove a day's stored image (the day's image_key is cleared separately). */
-async function deleteDayImage(tx: Tx, calendarId: string, dayNumber: number) {
-  await tx
-    .delete(dayImagesTable)
-    .where(
-      and(
-        eq(dayImagesTable.calendarId, calendarId),
-        eq(dayImagesTable.dayNumber, dayNumber),
-      ),
-    );
-}
 
 router.get("/calendars", async (req, res) => {
   const rows = await db
@@ -166,107 +58,13 @@ router.get("/calendars", async (req, res) => {
       and(
         eq(calendarsTable.ownerId, req.dbUser!.id),
         isNull(calendarsTable.deletedAt),
+        committedSql(),
       ),
     )
     .orderBy(desc(calendarsTable.createdAt));
   const now = new Date();
   rows.forEach(ensureCalendarGeneration);
   res.json(ListCalendarsResponse.parse(rows.map((c) => toSummary(c, now))));
-});
-
-router.post("/calendars", async (req, res) => {
-  const body = parseOrReject(res, CreateCalendarBody, req.body);
-  if (!body) return;
-  const user = req.dbUser!;
-
-  const allowed = await enforceModeration(res, [
-    body.title,
-    body.goal,
-    body.typeDetail,
-    body.theme.name,
-  ]);
-  if (!allowed) return;
-
-  // Creating the draft doesn't count against the free allowance; keeping its
-  // preview does (see lib/allowance.ts). A blocked account can't start one.
-  const result = await db.transaction(async (tx) => {
-    await lockAllowance(tx, user.id);
-
-    const [{ active }] = await tx
-      .select({ active: count() })
-      .from(calendarsTable)
-      .where(
-        and(
-          eq(calendarsTable.ownerId, user.id),
-          isNull(calendarsTable.deletedAt),
-        ),
-      );
-    const now = new Date();
-    const eligibility = checkCreateEligibility({
-      plan: user.plan,
-      activeOwnedCount: Number(active),
-      lastGenerationAt: await lastCountedCreationAt(tx, user.id),
-      now,
-    });
-    // A paid extra calendar, if one is ready, stands in for the free one.
-    if (
-      !eligibility.ok &&
-      !(
-        eligibility.reason === "generation_interval" &&
-        (await hasPaidCalendar(tx, user.id, now))
-      )
-    ) {
-      return { kind: "blocked", eligibility } as const;
-    }
-
-    const [calendar] = await tx
-      .insert(calendarsTable)
-      .values({
-        ownerId: user.id,
-        title: body.title,
-        goal: body.goal,
-        type: body.type,
-        typeDetail: body.typeDetail ?? null,
-        artMode: body.type === "art" ? (body.artMode ?? "image") : null,
-        dailyMinutes: body.dailyMinutes ?? null,
-        progressiveDifficulty: body.progressiveDifficulty ?? false,
-        theme: body.theme,
-        dayCount: body.dayCount ?? DEFAULT_DAY_COUNT,
-        // Day 1 is written first as a preview; the rest waits for approval.
-        generationStatus: "previewing",
-        generationHeartbeatAt: new Date(),
-      })
-      .returning();
-    await tx.insert(calendarDaysTable).values(
-      dayNumbers(calendar.dayCount).map((dayNumber) => ({
-        calendarId: calendar.id,
-        dayNumber,
-      })),
-    );
-    return {
-      kind: "created",
-      detail: await loadDetail(tx, calendar.id, user.id),
-    } as const;
-  });
-
-  if (result.kind === "blocked") {
-    const e = result.eligibility;
-    if (e.reason === "generation_interval" && e.nextEligibleAt) {
-      sendIntervalBlocked(res, e.nextEligibleAt);
-    } else {
-      // Not reachable with ACTIVE_PLAN_LIMITS (no cap on kept calendars).
-      sendError(
-        res,
-        403,
-        e.reason,
-        "You can't create another calendar right now. Your existing calendars are still available.",
-      );
-    }
-    return;
-  }
-  // Write the Day 1 preview in the background; the page polls for progress.
-  if (result.detail) startCalendarGeneration(result.detail.id);
-  res.status(201).json(CreateCalendarResponse.parse(result.detail));
 });
 
 router.get("/calendars/:calendarId", async (req, res) => {
@@ -306,6 +104,12 @@ router.patch("/calendars/:calendarId", async (req, res) => {
       .for("update");
     if (!calendar) return "not_found" as const;
     if (calendar.status !== "draft") return "published" as const;
+    // What the calendar was made from is fixed once Day 1 is approved, so
+    // its remaining days can't be steered somewhere else.
+    const fixed = (
+      ["goal", "typeDetail", "artMode", "dailyMinutes", "progressiveDifficulty"] as const
+    ).filter((key) => body[key] !== undefined);
+    if (fixed.length) return { problem: "fixed", fields: fixed } as const;
     const beyond = (body.days ?? []).find(
       (day) => day.dayNumber > calendar.dayCount,
     );
@@ -367,6 +171,13 @@ router.patch("/calendars/:calendarId", async (req, res) => {
       "calendar_published",
       "Published calendars can't be changed. Create a new calendar instead.",
     );
+  } else if ("problem" in outcome && outcome.problem === "fixed") {
+    sendError(
+      res,
+      409,
+      "calendar_approved",
+      `Day 1 is approved, so what this calendar is made from can’t change (${outcome.fields.join(", ")}). You can still rename it or change its theme.`,
+    );
   } else if ("problem" in outcome && outcome.problem === "written") {
     sendError(
       res,
@@ -386,100 +197,19 @@ router.patch("/calendars/:calendarId", async (req, res) => {
   }
 });
 
-/** Replace Day 1 with a new preview (text and image), in the background. */
-router.post("/calendars/:calendarId/preview", async (req, res) => {
-  const params = parseOrReject(res, GetCalendarParams, req.params);
-  if (!params) return;
-  const user = req.dbUser!;
-  const ownerId = user.id;
-
-  const outcome = await db.transaction(async (tx) => {
-    await lockAllowance(tx, ownerId);
-    const [calendar] = await tx
-      .select()
-      .from(calendarsTable)
-      .where(ownedCalendar(params.calendarId, ownerId))
-      .for("update");
-    if (!calendar) return "not_found" as const;
-    if (calendar.status !== "draft") return "published" as const;
-    if (
-      calendar.generationStatus === "previewing" ||
-      calendar.generationStatus === "generating"
-    ) {
-      return { busy: calendar.generationStatus } as const;
-    }
-    const days = await tx
-      .select()
-      .from(calendarDaysTable)
-      .where(eq(calendarDaysTable.calendarId, calendar.id));
-    if (!canReplaceDay1(calendar.generationStatus, days)) {
-      return "past_preview" as const;
-    }
-    // A new preview of a calendar that isn't counted yet needs the allowance
-    // to be available (so a blocked account can't keep making previews).
-    const allowance = await checkCalendarAllowance(
-      tx,
-      user,
-      calendar.id,
-      new Date(),
-    );
-    if (!allowance.ok) return allowance;
-
-    await tx
-      .update(calendarDaysTable)
-      .set({ title: null, body: null, content: {}, imageKey: null })
-      .where(
-        and(
-          eq(calendarDaysTable.calendarId, calendar.id),
-          eq(calendarDaysTable.dayNumber, 1),
-        ),
-      );
-    await deleteDayImage(tx, calendar.id, 1);
-    await tx
-      .update(calendarsTable)
-      .set({
-        generationStatus: "previewing",
-        generationError: null,
-        generationHeartbeatAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(calendarsTable.id, calendar.id));
-    return loadDetail(tx, calendar.id, ownerId);
-  });
-
-  if (outcome === "not_found" || outcome === null) {
-    sendError(res, 404, "not_found", "Calendar not found.");
-  } else if (outcome === "published") {
-    sendError(res, 409, "calendar_published", PUBLISHED_MESSAGE);
-  } else if (outcome === "past_preview") {
-    sendError(
-      res,
-      409,
-      "preview_not_available",
-      "Day 1 was already kept, so it can't be replaced. Saved days stay as they are.",
-    );
-  } else if ("nextEligibleAt" in outcome) {
-    sendIntervalBlocked(res, outcome.nextEligibleAt);
-  } else if ("busy" in outcome) {
-    sendBusy(res, outcome.busy);
-  } else {
-    startCalendarGeneration(outcome.id);
-    res.status(202).json(PreviewCalendarResponse.parse(outcome));
-  }
-});
-
 /**
- * Accept the preview and write every remaining empty day in the background
- * (also the retry after a failed run). Day 1 is kept as previewed.
+ * Finish an approved calendar: write the days that are still empty (and,
+ * for Art and Build, missing pictures) after a failed or interrupted run.
+ * Recovery only. It never charges (the calendar was paid for when Day 1
+ * was approved), never replaces a written day or picture (the runner only
+ * fills empty ones) and can't restart the calendar.
  */
 router.post("/calendars/:calendarId/generate", async (req, res) => {
   const params = parseOrReject(res, GetCalendarParams, req.params);
   if (!params) return;
-  const user = req.dbUser!;
-  const ownerId = user.id;
+  const ownerId = req.dbUser!.id;
 
   const outcome = await db.transaction(async (tx) => {
-    await lockAllowance(tx, ownerId);
     const [calendar] = await tx
       .select()
       .from(calendarsTable)
@@ -487,19 +217,7 @@ router.post("/calendars/:calendarId/generate", async (req, res) => {
       .for("update");
     if (!calendar) return "not_found" as const;
     if (calendar.status !== "draft") return "published" as const;
-    if (calendar.generationStatus === "previewing") {
-      return { busy: "previewing" } as const;
-    }
-    if (calendar.generationStatus !== "generating") {
-      // Keeping the preview is what counts the calendar, once; a retry of an
-      // already-counted calendar is free.
-      const allowance = await spendCalendarAllowance(
-        tx,
-        user,
-        calendar.id,
-        new Date(),
-      );
-      if (!allowance.ok) return allowance;
+    if (calendar.generationStatus === "complete" || calendar.generationStatus === "failed") {
       await tx
         .update(calendarsTable)
         .set({
@@ -510,6 +228,7 @@ router.post("/calendars/:calendarId/generate", async (req, res) => {
         })
         .where(eq(calendarsTable.id, calendar.id));
     }
+    // "generating" is already running (or resumes when stale): no-op.
     return loadDetail(tx, calendar.id, ownerId);
   });
 
@@ -517,10 +236,6 @@ router.post("/calendars/:calendarId/generate", async (req, res) => {
     sendError(res, 404, "not_found", "Calendar not found.");
   } else if (outcome === "published") {
     sendError(res, 409, "calendar_published", PUBLISHED_MESSAGE);
-  } else if ("nextEligibleAt" in outcome) {
-    sendIntervalBlocked(res, outcome.nextEligibleAt);
-  } else if ("busy" in outcome) {
-    sendBusy(res, outcome.busy);
   } else {
     startCalendarGeneration(outcome.id);
     res.status(202).json(GenerateCalendarResponse.parse(outcome));
@@ -531,10 +246,16 @@ router.post("/calendars/:calendarId/generate", async (req, res) => {
 router.get("/calendars/:calendarId/days/:dayNumber/image", async (req, res) => {
   const params = parseOrReject(res, GetCalendarDayImageParams, req.params);
   if (!params) return;
+  // A calendar's pictures, or the Day 1 picture of a live preview.
   const [calendar] = await db
     .select({ id: calendarsTable.id })
     .from(calendarsTable)
-    .where(ownedCalendar(params.calendarId, req.dbUser!.id));
+    .where(
+      and(
+        ownedRow(params.calendarId, req.dbUser!.id),
+        sql`(${committedSql()} or ${livePreviewSql(new Date())})`,
+      ),
+    );
   const image = calendar
     ? await loadCurrentDayImage(calendar.id, params.dayNumber)
     : null;
@@ -647,14 +368,24 @@ router.post("/calendars/:calendarId/publish", async (req, res) => {
 router.delete("/calendars/:calendarId", async (req, res) => {
   const params = parseOrReject(res, GetCalendarParams, req.params);
   if (!params) return;
-  // Soft delete and revoke the link in one statement. Day content is purged
-  // later by a cleanup job (see docs/implementation-plan.md §4.5).
-  const deleted = await db
-    .update(calendarsTable)
-    .set({ deletedAt: new Date(), shareToken: null, updatedAt: new Date() })
-    .where(ownedCalendar(params.calendarId, req.dbUser!.id))
-    .returning({ id: calendarsTable.id });
-  if (!deleted.length) {
+  const ownerId = req.dbUser!.id;
+  // Soft delete and revoke the link. Day content is purged later by a
+  // cleanup job (see docs/implementation-plan.md §4.5). The free calendar
+  // stays used: its usage record is never cleared, and if it never
+  // finished, its reset date (one month after Day 1 approval) is stored now,
+  // because it can no longer finish. A spent paid calendar is not refunded.
+  const deleted = await db.transaction(async (tx) => {
+    await lockAllowance(tx, ownerId);
+    const now = new Date();
+    const rows = await tx
+      .update(calendarsTable)
+      .set({ deletedAt: now, shareToken: null, updatedAt: now })
+      .where(ownedCalendar(params.calendarId, ownerId))
+      .returning({ id: calendarsTable.id });
+    if (rows.length) await finalizeFreeUsage(tx, rows[0].id, now, "deleted_unfinished");
+    return rows.length > 0;
+  });
+  if (!deleted) {
     sendError(res, 404, "not_found", "Calendar not found.");
     return;
   }

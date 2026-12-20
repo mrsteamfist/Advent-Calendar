@@ -8,6 +8,6 @@
 import type { ErrorResponse } from './errorResponse';
 
 /**
- * The account's free allowance (one calendar every 25 days) is used: error generation_interval, with nextEligibleAt for when the account can create its next calendar.
+ * No calendar can be paid for now. generation_interval: the free calendar (one per month, unlocking one calendar month after Day 1 was approved) is used, with nextEligibleAt; free_calendar_pending: the current free calendar is still being made and must be finished first.
  */
 export type AllowanceUsedResponse = ErrorResponse;

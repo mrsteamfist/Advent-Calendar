@@ -7,7 +7,7 @@
  */
 
 /**
- * Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".
+ * Server-side AI generation. A preview is "previewing" (Day 1 only), then "preview_ready" (with generationError and no Day 1 if it failed). Approving it makes it a calendar, "generating" (remaining days), ending "complete" or "failed" (finish with POST /calendars/{calendarId}/generate).
  */
 export type GenerationStatus = typeof GenerationStatus[keyof typeof GenerationStatus];
 

@@ -35,4 +35,11 @@ export interface CalendarSummary {
   shareToken: string | null;
   unlockedDays: number;
   createdAt: Date;
+  /** Changes whenever Day 1 or the calendar changes; a preview's version. */
+  updatedAt: Date;
+  /**
+     * When Day 1 was approved; null for a preview (and older calendars).
+     * @nullable
+     */
+  approvedAt: Date | null;
 }

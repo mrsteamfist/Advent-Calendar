@@ -16,12 +16,12 @@ export interface CurrentUser {
   /** @nullable */
   profileImageUrl: string | null;
   plan: Plan;
-  /** Whether POST /calendars would succeed now. */
+  /** Whether a new calendar can be started (POST /previews) now. */
   canCreateCalendar: boolean;
   /** Why creating is blocked; null when canCreateCalendar is true. */
   createBlockedReason: CurrentUserCreateBlockedReason;
   /**
-     * When the account can create its next free calendar (25 days after the last calendar it created), or null if it can create one now.
+     * When the account's next free calendar unlocks (one calendar month, UTC, after its last free calendar's Day 1 was approved), or null if one is available now or the current one is still being made.
      * @nullable
      */
   nextEligibleGenerationAt: Date | null;

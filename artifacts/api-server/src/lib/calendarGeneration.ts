@@ -1,9 +1,13 @@
 /**
- * Server-side AI generation for draft calendars, in two stages:
+ * Server-side AI generation, in two stages:
  *
  * 1. Preview (`previewing` -> `preview_ready`): Day 1's text and an
- *    illustration. The owner accepts it or asks for another.
- * 2. Full (`generating` -> `complete` | `failed`): every remaining empty day,
+ *    illustration, on an uncommitted preview (lib/committed.ts). The owner
+ *    approves it (which commits and charges the calendar) or asks for
+ *    another. A preview that fails is still `preview_ready`, with an error
+ *    and no Day 1, so it never looks like a calendar.
+ * 2. Full (`generating` -> `complete` | `failed`), on a committed calendar
+ *    only: every remaining empty day,
  *    up to the calendar's saved `dayCount` (12 or 24); then, for Art and
  *    Build, a picture for every day that lacks one (Day 1 keeps its preview
  *    image). Text-first types get no images past the Day 1 preview.
@@ -17,7 +21,7 @@
  * and by `resumeStalledGenerations` at boot. A day is only written while it
  * is still empty, so a resumed or duplicate run never overwrites content.
  */
-import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import {
   calendarDaysTable,
   calendarsTable,
@@ -25,6 +29,8 @@ import {
   type Calendar,
   type CalendarDay,
 } from "@workspace/db";
+import { finalizeFreeUsage } from "./allowance.ts";
+import { committedSql, livePreviewSql } from "./committed.ts";
 import { typeIsImageFirst } from "./dayContent.ts";
 import { storeDayImage } from "./dayImages";
 import {
@@ -84,14 +90,18 @@ export function startCalendarGeneration(calendarId: string): void {
   const run = runForCurrentStatus(calendarId)
     .catch(async (err) => {
       logger.error({ err, calendarId }, "calendar generation crashed");
-      for (const from of RUNNING_STATUSES) {
-        await markFinished(
-          calendarId,
-          from,
-          "failed",
-          "Generation stopped unexpectedly. Please try again.",
-        );
-      }
+      await markFinished(
+        calendarId,
+        "previewing",
+        "preview_ready",
+        "Day 1 couldn’t be made this time. Select “Try a different Day 1” for a new preview.",
+      );
+      await markFinished(
+        calendarId,
+        "generating",
+        "failed",
+        "Generation stopped unexpectedly. Finished days were saved. Select “Finish the calendar” to try again.",
+      );
     })
     .finally(() => running.delete(calendarId));
   running.set(calendarId, run);
@@ -107,8 +117,9 @@ function isStale(calendar: Calendar, now: Date): boolean {
 }
 
 /**
- * Resume a running calendar whose run has stopped (instance restarted or
- * scaled down). Cheap to call on every read.
+ * Resume a running calendar or preview whose run has stopped (instance
+ * restarted or scaled down). Cheap to call on every read. Callers pass only
+ * committed calendars or live previews, so an expired preview never resumes.
  */
 export function ensureCalendarGeneration(calendar: Calendar): void {
   if (
@@ -132,6 +143,8 @@ export async function resumeStalledGenerations(): Promise<void> {
         eq(calendarsTable.status, "draft"),
         inArray(calendarsTable.generationStatus, RUNNING_STATUSES),
         isNull(calendarsTable.deletedAt),
+        // Committed calendars, and previews still young enough to approve.
+        sql`(${committedSql()} or ${livePreviewSql(new Date())})`,
         or(
           isNull(calendarsTable.generationHeartbeatAt),
           lt(calendarsTable.generationHeartbeatAt, cutoff),
@@ -172,26 +185,40 @@ async function heartbeat(calendarId: string) {
     .where(eq(calendarsTable.id, calendarId));
 }
 
+/**
+ * Move a run to its end state, if it is still in `from`. Finishing a full
+ * run (`complete`) also stores the next free calendar date, from Day 1's
+ * approval, in the same transaction (lib/allowance.ts), so the date exists
+ * exactly when the calendar does; a repeat finish changes nothing.
+ */
 async function markFinished(
   calendarId: string,
   from: RunningStatus,
   to: "preview_ready" | "complete" | "failed",
   error: string | null,
 ) {
-  await db
-    .update(calendarsTable)
-    .set({
-      generationStatus: to,
-      generationError: error,
-      generationHeartbeatAt: null,
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(calendarsTable.id, calendarId),
-        eq(calendarsTable.generationStatus, from),
-      ),
-    );
+  await db.transaction(async (tx) => {
+    const now = new Date();
+    const moved = await tx
+      .update(calendarsTable)
+      .set({
+        generationStatus: to,
+        generationError: error,
+        generationHeartbeatAt: null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(calendarsTable.id, calendarId),
+          eq(calendarsTable.generationStatus, from),
+          isNull(calendarsTable.deletedAt),
+        ),
+      )
+      .returning({ id: calendarsTable.id });
+    if (moved.length && to === "complete") {
+      await finalizeFreeUsage(tx, calendarId, now, "completed");
+    }
+  });
 }
 
 async function loadDays(calendarId: string) {
@@ -393,7 +420,7 @@ async function runPreview(calendarId: string): Promise<void> {
       await markFinished(
         calendarId,
         "previewing",
-        "failed",
+        "preview_ready",
         error instanceof GenerationError
           ? `${error.message} Select “Try a different Day 1” for a new preview.`
           : "Day 1 couldn’t be written. Select “Try a different Day 1” for a new preview.",

@@ -7,6 +7,7 @@
  */
 
 export * from './allowanceUsedResponse';
+export * from './approvePreviewRequest';
 export * from './artMode';
 export * from './badRequestResponse';
 export * from './calendarDay';

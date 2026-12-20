@@ -6,3 +6,4 @@ export * from "./calendar-days";
 export * from "./day-images";
 export * from "./generation-events";
 export * from "./billing";
+export * from "./free-calendar-usages";

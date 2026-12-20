@@ -26,6 +26,7 @@ import type {
 
 import type {
   AllowanceUsedResponse,
+  ApprovePreviewRequest,
   BadRequestResponse,
   CalendarDetail,
   CalendarSummary,
@@ -405,82 +406,6 @@ export function useListCalendars<TData = Awaited<ReturnType<typeof listCalendars
 
 
 
-export const getCreateCalendarUrl = () => {
-
-
-
-
-  return `/api/calendars`
-}
-
-/**
- * Free accounts can create one calendar every 25 days, whether it has 12 or 24 days, counted from the last calendar they created (kept, see POST /calendars/{calendarId}/generate). Making this draft and its Day 1 preview doesn't count; a blocked account gets 403 generation_interval with nextEligibleAt. Calendars already made stay available.
- * @summary Create a draft calendar
- */
-export const createCalendar = async (createCalendarRequest: CreateCalendarRequest, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
-
-  return customFetch<CalendarDetail>(getCreateCalendarUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createCalendarRequest)
-  }
-);}
-
-
-
-
-
-export const getCreateCalendarMutationKey = () => ['createCalendar'] as const;
-
-export const getCreateCalendarMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | AllowanceUsedResponse | ContentBlockedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCalendar>>, TError,CreateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof createCalendar>>, TError,CreateCalendarMutationVariables, TContext> => {
-
-const mutationKey = getCreateCalendarMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createCalendar>>, CreateCalendarMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  createCalendar(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type CreateCalendarMutationResult = NonNullable<Awaited<ReturnType<typeof createCalendar>>>
-    export type CreateCalendarMutationBody = BodyType<CreateCalendarRequest>
-    export type CreateCalendarMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | AllowanceUsedResponse | ContentBlockedResponse>
-    export type CreateCalendarMutationVariables = {data: BodyType<CreateCalendarRequest>}
-
-    /**
- * Free accounts can create one calendar every 25 days, whether it has 12 or 24 days, counted from the last calendar they created (kept, see POST /calendars/{calendarId}/generate). Making this draft and its Day 1 preview doesn't count; a blocked account gets 403 generation_interval with nextEligibleAt. Calendars already made stay available.
- * @summary Create a draft calendar
- */
-export const useCreateCalendar = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | AllowanceUsedResponse | ContentBlockedResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCalendar>>, TError,CreateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof createCalendar>>,
-        TError,
-        CreateCalendarMutationVariables,
-        TContext
-      > => {
-      return useMutation(getCreateCalendarMutationOptions(options), queryClient);
-    }
-
 export const getGetCalendarUrl = (calendarId: string,) => {
 
 
@@ -591,7 +516,8 @@ export const getUpdateCalendarUrl = (calendarId: string,) => {
 }
 
 /**
- * @summary Edit a draft calendar
+ * Only title, theme and empty days. What the calendar was made from (goal, details, art format, minutes, difficulty) is fixed once Day 1 is approved: changing it is refused with 409 calendar_approved.
+ * @summary Rename an unpublished calendar, change its theme, or fill empty days
  */
 export const updateCalendar = async (calendarId: string,
     updateCalendarRequest: UpdateCalendarRequest, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
@@ -643,7 +569,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateCalendarMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | PublishedResponse | ContentBlockedResponse>
     export type UpdateCalendarMutationVariables = {calendarId: string;data: BodyType<UpdateCalendarRequest>}
 
-    /** @summary Edit a draft calendar */
+    /**
+ * Only title, theme and empty days. What the calendar was made from (goal, details, art format, minutes, difficulty) is fixed once Day 1 is approved: changing it is refused with 409 calendar_approved.
+ * @summary Rename an unpublished calendar, change its theme, or fill empty days
+ */
 export const useUpdateCalendar = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | NotFoundResponse | PublishedResponse | ContentBlockedResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCalendar>>, TError,UpdateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -727,21 +656,283 @@ export const useDeleteCalendar = <TError = ErrorType<UnauthorizedResponse | NotF
       return useMutation(getDeleteCalendarMutationOptions(options), queryClient);
     }
 
-export const getPreviewCalendarUrl = (calendarId: string,) => {
+export const getCreatePreviewUrl = () => {
 
 
 
 
-  return `/api/calendars/${calendarId}/preview`
+  return `/api/previews`
 }
 
 /**
- * Clears Day 1 and generates a fresh preview. Only while the calendar is still at the preview stage (no day other than Day 1 has content). New calendars start their first preview automatically. Poll GET /calendars/{calendarId} until generationStatus is no longer "previewing". For a calendar that isn't counted yet, refused with 403 generation_interval while the account's free allowance is used.
- * @summary Write a new Day 1 preview (text and image) in the background
+ * Writes Day 1 (text and picture) in the background on an uncommitted preview. Nothing is charged and nothing is saved as a calendar until POST /previews/{previewId}/approve. A preview is never listed; it can be opened and approved for 24 hours after its last change. Refused with 403 when approving couldn't be paid for: generation_interval (with nextEligibleAt) or free_calendar_pending.
+ * @summary Start a Day 1 preview (not a calendar yet)
  */
-export const previewCalendar = async (calendarId: string, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
+export const createPreview = async (createCalendarRequest: CreateCalendarRequest, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
 
-  return customFetch<CalendarDetail>(getPreviewCalendarUrl(calendarId),
+  return customFetch<CalendarDetail>(getCreatePreviewUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createCalendarRequest)
+  }
+);}
+
+
+
+
+
+export const getCreatePreviewMutationKey = () => ['createPreview'] as const;
+
+export const getCreatePreviewMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | AllowanceUsedResponse | ContentBlockedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPreview>>, TError,CreatePreviewMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createPreview>>, TError,CreatePreviewMutationVariables, TContext> => {
+
+const mutationKey = getCreatePreviewMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPreview>>, CreatePreviewMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createPreview(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreatePreviewMutationResult = NonNullable<Awaited<ReturnType<typeof createPreview>>>
+    export type CreatePreviewMutationBody = BodyType<CreateCalendarRequest>
+    export type CreatePreviewMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | AllowanceUsedResponse | ContentBlockedResponse>
+    export type CreatePreviewMutationVariables = {data: BodyType<CreateCalendarRequest>}
+
+    /**
+ * Writes Day 1 (text and picture) in the background on an uncommitted preview. Nothing is charged and nothing is saved as a calendar until POST /previews/{previewId}/approve. A preview is never listed; it can be opened and approved for 24 hours after its last change. Refused with 403 when approving couldn't be paid for: generation_interval (with nextEligibleAt) or free_calendar_pending.
+ * @summary Start a Day 1 preview (not a calendar yet)
+ */
+export const useCreatePreview = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | AllowanceUsedResponse | ContentBlockedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPreview>>, TError,CreatePreviewMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createPreview>>,
+        TError,
+        CreatePreviewMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreatePreviewMutationOptions(options), queryClient);
+    }
+
+export const getGetPreviewUrl = (previewId: string,) => {
+
+
+
+
+  return `/api/previews/${previewId}`
+}
+
+/**
+ * 404 if it doesn't exist, isn't yours or has expired; 409 preview_approved if it was approved (open it as GET /calendars/{previewId}).
+ * @summary A Day 1 preview that hasn't been approved
+ */
+export const getPreview = async (previewId: string, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
+
+  return customFetch<CalendarDetail>(getGetPreviewUrl(previewId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPreviewQueryKey = (previewId: string,) => {
+    return [
+    `/api/previews/${previewId}`
+    ] as const;
+    }
+
+
+export const getGetPreviewQueryOptions = <TData = Awaited<ReturnType<typeof getPreview>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>>(previewId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPreviewQueryKey(previewId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPreview>>> = ({ signal }) => getPreview(previewId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: previewId !== null && previewId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPreview>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPreviewQueryResult = NonNullable<Awaited<ReturnType<typeof getPreview>>>
+export type GetPreviewQueryError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>
+
+
+/**
+ * 404 if it doesn't exist, isn't yours or has expired; 409 preview_approved if it was approved (open it as GET /calendars/{previewId}).
+ * @summary A Day 1 preview that hasn't been approved
+ */
+export function useGetPreview<TData = Awaited<ReturnType<typeof getPreview>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>>(
+ previewId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPreview>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPreview>>,
+          TError,
+          Awaited<ReturnType<typeof getPreview>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * 404 if it doesn't exist, isn't yours or has expired; 409 preview_approved if it was approved (open it as GET /calendars/{previewId}).
+ * @summary A Day 1 preview that hasn't been approved
+ */
+export function useGetPreview<TData = Awaited<ReturnType<typeof getPreview>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>>(
+ previewId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPreview>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPreview>>,
+          TError,
+          Awaited<ReturnType<typeof getPreview>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * 404 if it doesn't exist, isn't yours or has expired; 409 preview_approved if it was approved (open it as GET /calendars/{previewId}).
+ * @summary A Day 1 preview that hasn't been approved
+ */
+export function useGetPreview<TData = Awaited<ReturnType<typeof getPreview>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>>(
+ previewId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * 404 if it doesn't exist, isn't yours or has expired; 409 preview_approved if it was approved (open it as GET /calendars/{previewId}).
+ * @summary A Day 1 preview that hasn't been approved
+ */
+export function useGetPreview<TData = Awaited<ReturnType<typeof getPreview>>, TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>>(
+ previewId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPreviewQueryOptions(previewId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDiscardPreviewUrl = (previewId: string,) => {
+
+
+
+
+  return `/api/previews/${previewId}`
+}
+
+/**
+ * @summary Throw away a Day 1 preview
+ */
+export const discardPreview = async (previewId: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDiscardPreviewUrl(previewId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDiscardPreviewMutationKey = () => ['discardPreview'] as const;
+
+export const getDiscardPreviewMutationOptions = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof discardPreview>>, TError,DiscardPreviewMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof discardPreview>>, TError,DiscardPreviewMutationVariables, TContext> => {
+
+const mutationKey = getDiscardPreviewMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof discardPreview>>, DiscardPreviewMutationVariables> = (props) => {
+          const {previewId} = props ?? {};
+
+          return  discardPreview(previewId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DiscardPreviewMutationResult = NonNullable<Awaited<ReturnType<typeof discardPreview>>>
+
+    export type DiscardPreviewMutationError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>
+    export type DiscardPreviewMutationVariables = {previewId: string}
+
+    /** @summary Throw away a Day 1 preview */
+export const useDiscardPreview = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof discardPreview>>, TError,DiscardPreviewMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof discardPreview>>,
+        TError,
+        DiscardPreviewMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDiscardPreviewMutationOptions(options), queryClient);
+    }
+
+export const getRetryPreviewUrl = (previewId: string,) => {
+
+
+
+
+  return `/api/previews/${previewId}/retry`
+}
+
+/**
+ * Only before approval. Refused with 403 like POST /previews, and 409 while Day 1 is still being written or once approved.
+ * @summary Write a different Day 1 for a preview that isn't approved
+ */
+export const retryPreview = async (previewId: string, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
+
+  return customFetch<CalendarDetail>(getRetryPreviewUrl(previewId),
   {
     ...options,
     method: 'POST'
@@ -754,13 +945,13 @@ export const previewCalendar = async (calendarId: string, options?: Parameters<t
 
 
 
-export const getPreviewCalendarMutationKey = () => ['previewCalendar'] as const;
+export const getRetryPreviewMutationKey = () => ['retryPreview'] as const;
 
-export const getPreviewCalendarMutationOptions = <TError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewCalendar>>, TError,PreviewCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof previewCalendar>>, TError,PreviewCalendarMutationVariables, TContext> => {
+export const getRetryPreviewMutationOptions = <TError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryPreview>>, TError,RetryPreviewMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof retryPreview>>, TError,RetryPreviewMutationVariables, TContext> => {
 
-const mutationKey = getPreviewCalendarMutationKey();
+const mutationKey = getRetryPreviewMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -770,10 +961,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewCalendar>>, PreviewCalendarMutationVariables> = (props) => {
-          const {calendarId} = props ?? {};
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof retryPreview>>, RetryPreviewMutationVariables> = (props) => {
+          const {previewId} = props ?? {};
 
-          return  previewCalendar(calendarId,requestOptions)
+          return  retryPreview(previewId,requestOptions)
         }
 
 
@@ -783,24 +974,101 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type PreviewCalendarMutationResult = NonNullable<Awaited<ReturnType<typeof previewCalendar>>>
+    export type RetryPreviewMutationResult = NonNullable<Awaited<ReturnType<typeof retryPreview>>>
 
-    export type PreviewCalendarMutationError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>
-    export type PreviewCalendarMutationVariables = {calendarId: string}
+    export type RetryPreviewMutationError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>
+    export type RetryPreviewMutationVariables = {previewId: string}
 
     /**
- * Clears Day 1 and generates a fresh preview. Only while the calendar is still at the preview stage (no day other than Day 1 has content). New calendars start their first preview automatically. Poll GET /calendars/{calendarId} until generationStatus is no longer "previewing". For a calendar that isn't counted yet, refused with 403 generation_interval while the account's free allowance is used.
- * @summary Write a new Day 1 preview (text and image) in the background
+ * Only before approval. Refused with 403 like POST /previews, and 409 while Day 1 is still being written or once approved.
+ * @summary Write a different Day 1 for a preview that isn't approved
  */
-export const usePreviewCalendar = <TError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewCalendar>>, TError,PreviewCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useRetryPreview = <TError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryPreview>>, TError,RetryPreviewMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof previewCalendar>>,
+        Awaited<ReturnType<typeof retryPreview>>,
         TError,
-        PreviewCalendarMutationVariables,
+        RetryPreviewMutationVariables,
         TContext
       > => {
-      return useMutation(getPreviewCalendarMutationOptions(options), queryClient);
+      return useMutation(getRetryPreviewMutationOptions(options), queryClient);
+    }
+
+export const getApprovePreviewUrl = (previewId: string,) => {
+
+
+
+
+  return `/api/previews/${previewId}/approve`
+}
+
+/**
+ * In one transaction under the account's lock: charges the free calendar (or, with billing on, one paid extra calendar) exactly once, keeps this exact Day 1 (previewVersion must match the preview's updatedAt, else 409 preview_changed) and queues the remaining days. The calendar keeps the preview's id. Approving again returns the same calendar without charging. After approval Day 1 can't be replaced and the calendar can't be restarted. 403 if nothing can pay for it, 409 while Day 1 is being written or has none, 410 preview_expired.
+ * @summary Approve Day 1, making the calendar yours and writing the rest
+ */
+export const approvePreview = async (previewId: string,
+    approvePreviewRequest: ApprovePreviewRequest, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
+
+  return customFetch<CalendarDetail>(getApprovePreviewUrl(previewId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(approvePreviewRequest)
+  }
+);}
+
+
+
+
+
+export const getApprovePreviewMutationKey = () => ['approvePreview'] as const;
+
+export const getApprovePreviewMutationOptions = <TError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvePreview>>, TError,ApprovePreviewMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approvePreview>>, TError,ApprovePreviewMutationVariables, TContext> => {
+
+const mutationKey = getApprovePreviewMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approvePreview>>, ApprovePreviewMutationVariables> = (props) => {
+          const {previewId,data} = props ?? {};
+
+          return  approvePreview(previewId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApprovePreviewMutationResult = NonNullable<Awaited<ReturnType<typeof approvePreview>>>
+    export type ApprovePreviewMutationBody = BodyType<ApprovePreviewRequest>
+    export type ApprovePreviewMutationError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>
+    export type ApprovePreviewMutationVariables = {previewId: string;data: BodyType<ApprovePreviewRequest>}
+
+    /**
+ * In one transaction under the account's lock: charges the free calendar (or, with billing on, one paid extra calendar) exactly once, keeps this exact Day 1 (previewVersion must match the preview's updatedAt, else 409 preview_changed) and queues the remaining days. The calendar keeps the preview's id. Approving again returns the same calendar without charging. After approval Day 1 can't be replaced and the calendar can't be restarted. 403 if nothing can pay for it, 409 while Day 1 is being written or has none, 410 preview_expired.
+ * @summary Approve Day 1, making the calendar yours and writing the rest
+ */
+export const useApprovePreview = <TError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approvePreview>>, TError,ApprovePreviewMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof approvePreview>>,
+        TError,
+        ApprovePreviewMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApprovePreviewMutationOptions(options), queryClient);
     }
 
 export const getGenerateCalendarUrl = (calendarId: string,) => {
@@ -812,8 +1080,8 @@ export const getGenerateCalendarUrl = (calendarId: string,) => {
 }
 
 /**
- * Accepts the Day 1 preview and generates all remaining empty days (also retries after a failed run). Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Refused while a preview is being written. Keeping the preview is what counts a free calendar, once per calendar: retries and repeat requests never count again. If the calendar isn't counted yet and the account's free allowance is used, refused with 403 generation_interval.
- * @summary Generate every empty day in the background with AI and safety moderation
+ * Recovery only: writes days that are still empty (and, for Art and Build, missing pictures) on the same approved calendar, after a failed or interrupted run. Never charges, never replaces a written day or picture, never restarts the calendar. Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Approving Day 1 is POST /previews/{previewId}/approve.
+ * @summary Finish an approved calendar's unfinished days in the background
  */
 export const generateCalendar = async (calendarId: string, options?: Parameters<typeof customFetch>[1]): Promise<CalendarDetail> => {
 
@@ -865,8 +1133,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type GenerateCalendarMutationVariables = {calendarId: string}
 
     /**
- * Accepts the Day 1 preview and generates all remaining empty days (also retries after a failed run). Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Refused while a preview is being written. Keeping the preview is what counts a free calendar, once per calendar: retries and repeat requests never count again. If the calendar isn't counted yet and the account's free allowance is used, refused with 403 generation_interval.
- * @summary Generate every empty day in the background with AI and safety moderation
+ * Recovery only: writes days that are still empty (and, for Art and Build, missing pictures) on the same approved calendar, after a failed or interrupted run. Never charges, never replaces a written day or picture, never restarts the calendar. Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Approving Day 1 is POST /previews/{previewId}/approve.
+ * @summary Finish an approved calendar's unfinished days in the background
  */
 export const useGenerateCalendar = <TError = ErrorType<UnauthorizedResponse | AllowanceUsedResponse | NotFoundResponse | ConflictResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof generateCalendar>>, TError,GenerateCalendarMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

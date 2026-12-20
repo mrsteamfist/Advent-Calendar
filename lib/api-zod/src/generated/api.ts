@@ -26,9 +26,9 @@ export const GetMeResponse = zod.object({
   "email": zod.string().nullable(),
   "profileImageUrl": zod.string().nullable(),
   "plan": zod.enum(['free', 'paid']),
-  "canCreateCalendar": zod.boolean().describe('Whether POST /calendars would succeed now.'),
-  "createBlockedReason": zod.union([zod.enum(['free_calendar_limit', 'paid_calendar_limit', 'generation_interval']),zod.null()]).describe('Why creating is blocked; null when canCreateCalendar is true.'),
-  "nextEligibleGenerationAt": zod.coerce.date().nullable().describe('When the account can create its next free calendar (25 days after the last calendar it created), or null if it can create one now.\n')
+  "canCreateCalendar": zod.boolean().describe('Whether a new calendar can be started (POST /previews) now.'),
+  "createBlockedReason": zod.union([zod.enum(['free_calendar_limit', 'paid_calendar_limit', 'generation_interval', 'free_calendar_pending']),zod.null()]).describe('Why creating is blocked; null when canCreateCalendar is true.'),
+  "nextEligibleGenerationAt": zod.coerce.date().nullable().describe('When the account\'s next free calendar unlocks (one calendar month, UTC, after its last free calendar\'s Day 1 was approved), or null if one is available now or the current one is still being made.\n')
 })
 
 
@@ -48,7 +48,7 @@ export const ListCalendarsResponseItem = zod.object({
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
   "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(listCalendarsResponseDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
-  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. A preview is "previewing" (Day 1 only), then "preview_ready" (with generationError and no Day 1 if it failed). Approving it makes it a calendar, "generating" (remaining days), ending "complete" or "failed" (finish with POST /calendars/{calendarId}/generate).\n'),
   "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
   "name": zod.string().min(listCalendarsResponseThemeNameMin).max(listCalendarsResponseThemeNameMax),
@@ -59,90 +59,11 @@ export const ListCalendarsResponseItem = zod.object({
   "timeZone": zod.string(),
   "shareToken": zod.string().nullable(),
   "unlockedDays": zod.int(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date().describe('Changes whenever Day 1 or the calendar changes; a preview\'s version.'),
+  "approvedAt": zod.coerce.date().nullable().describe('When Day 1 was approved; null for a preview (and older calendars).')
 })
 export const ListCalendarsResponse = zod.array(ListCalendarsResponseItem)
-
-
-/**
- * Free accounts can create one calendar every 25 days, whether it has 12 or 24 days, counted from the last calendar they created (kept, see POST /calendars/{calendarId}/generate). Making this draft and its Day 1 preview doesn't count; a blocked account gets 403 generation_interval with nextEligibleAt. Calendars already made stay available.
- * @summary Create a draft calendar
- */
-export const createCalendarBodyTitleMin = 1;
-export const createCalendarBodyTitleMax = 120;
-
-export const createCalendarBodyGoalMin = 1;
-export const createCalendarBodyGoalMax = 2000;
-
-export const createCalendarBodyTypeDetailMax = 200;
-
-export const createCalendarBodyDailyMinutesMin = 1;
-export const createCalendarBodyDailyMinutesMax = 240;
-
-export const createCalendarBodyDayCountDefault = 24;
-export const createCalendarBodyThemeNameMin = 1;
-export const createCalendarBodyThemeNameMax = 80;
-
-
-
-export const CreateCalendarBody = zod.object({
-  "title": zod.string().min(createCalendarBodyTitleMin).max(createCalendarBodyTitleMax),
-  "goal": zod.string().min(createCalendarBodyGoalMin).max(createCalendarBodyGoalMax),
-  "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
-  "typeDetail": zod.string().max(createCalendarBodyTypeDetailMax).optional(),
-  "artMode": zod.enum(['coloring', 'image']).optional(),
-  "dailyMinutes": zod.int().min(createCalendarBodyDailyMinutesMin).max(createCalendarBodyDailyMinutesMax).optional(),
-  "progressiveDifficulty": zod.boolean().optional(),
-  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(createCalendarBodyDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
-  "theme": zod.object({
-  "name": zod.string().min(createCalendarBodyThemeNameMin).max(createCalendarBodyThemeNameMax),
-  "colors": zod.record(zod.string(), zod.string()).optional(),
-  "thumbnailKey": zod.string().optional()
-})
-})
-
-export const createCalendarResponseOneDayCountDefault = 24;
-export const createCalendarResponseOneThemeNameMin = 1;
-export const createCalendarResponseOneThemeNameMax = 80;
-
-export const createCalendarResponseTwoDaysItemDayNumberMin = 1;
-export const createCalendarResponseTwoDaysItemDayNumberMax = 24;
-
-
-
-export const CreateCalendarResponse = zod.object({
-  "id": zod.uuid(),
-  "title": zod.string(),
-  "goal": zod.string(),
-  "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
-  "status": zod.enum(['draft', 'published']),
-  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(createCalendarResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
-  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
-  "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
-  "theme": zod.object({
-  "name": zod.string().min(createCalendarResponseOneThemeNameMin).max(createCalendarResponseOneThemeNameMax),
-  "colors": zod.record(zod.string(), zod.string()).optional(),
-  "thumbnailKey": zod.string().optional()
-}),
-  "startDate": zod.string().nullable().describe('YYYY-MM-DD'),
-  "timeZone": zod.string(),
-  "shareToken": zod.string().nullable(),
-  "unlockedDays": zod.int(),
-  "createdAt": zod.coerce.date()
-}).and(zod.object({
-  "typeDetail": zod.string().nullable(),
-  "artMode": zod.union([zod.enum(['coloring', 'image']),zod.null()]),
-  "dailyMinutes": zod.int().nullable(),
-  "progressiveDifficulty": zod.boolean(),
-  "publishedAt": zod.coerce.date().nullable(),
-  "days": zod.array(zod.object({
-  "dayNumber": zod.int().min(createCalendarResponseTwoDaysItemDayNumberMin).max(createCalendarResponseTwoDaysItemDayNumberMax),
-  "title": zod.string().nullable(),
-  "body": zod.string().nullable(),
-  "imageKey": zod.string().nullable(),
-  "content": zod.record(zod.string(), zod.unknown())
-}))
-}))
 
 
 /**
@@ -168,7 +89,7 @@ export const GetCalendarResponse = zod.object({
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
   "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(getCalendarResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
-  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. A preview is "previewing" (Day 1 only), then "preview_ready" (with generationError and no Day 1 if it failed). Approving it makes it a calendar, "generating" (remaining days), ending "complete" or "failed" (finish with POST /calendars/{calendarId}/generate).\n'),
   "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
   "name": zod.string().min(getCalendarResponseOneThemeNameMin).max(getCalendarResponseOneThemeNameMax),
@@ -179,7 +100,9 @@ export const GetCalendarResponse = zod.object({
   "timeZone": zod.string(),
   "shareToken": zod.string().nullable(),
   "unlockedDays": zod.int(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date().describe('Changes whenever Day 1 or the calendar changes; a preview\'s version.'),
+  "approvedAt": zod.coerce.date().nullable().describe('When Day 1 was approved; null for a preview (and older calendars).')
 }).and(zod.object({
   "typeDetail": zod.string().nullable(),
   "artMode": zod.union([zod.enum(['coloring', 'image']),zod.null()]),
@@ -197,7 +120,8 @@ export const GetCalendarResponse = zod.object({
 
 
 /**
- * @summary Edit a draft calendar
+ * Only title, theme and empty days. What the calendar was made from (goal, details, art format, minutes, difficulty) is fixed once Day 1 is approved: changing it is refused with 409 calendar_approved.
+ * @summary Rename an unpublished calendar, change its theme, or fill empty days
  */
 export const UpdateCalendarParams = zod.object({
   "calendarId": zod.uuid()
@@ -264,7 +188,7 @@ export const UpdateCalendarResponse = zod.object({
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
   "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(updateCalendarResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
-  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. A preview is "previewing" (Day 1 only), then "preview_ready" (with generationError and no Day 1 if it failed). Approving it makes it a calendar, "generating" (remaining days), ending "complete" or "failed" (finish with POST /calendars/{calendarId}/generate).\n'),
   "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
   "name": zod.string().min(updateCalendarResponseOneThemeNameMin).max(updateCalendarResponseOneThemeNameMax),
@@ -275,7 +199,9 @@ export const UpdateCalendarResponse = zod.object({
   "timeZone": zod.string(),
   "shareToken": zod.string().nullable(),
   "unlockedDays": zod.int(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date().describe('Changes whenever Day 1 or the calendar changes; a preview\'s version.'),
+  "approvedAt": zod.coerce.date().nullable().describe('When Day 1 was approved; null for a preview (and older calendars).')
 }).and(zod.object({
   "typeDetail": zod.string().nullable(),
   "artMode": zod.union([zod.enum(['coloring', 'image']),zod.null()]),
@@ -303,33 +229,62 @@ export const DeleteCalendarResponse = zod.void()
 
 
 /**
- * Clears Day 1 and generates a fresh preview. Only while the calendar is still at the preview stage (no day other than Day 1 has content). New calendars start their first preview automatically. Poll GET /calendars/{calendarId} until generationStatus is no longer "previewing". For a calendar that isn't counted yet, refused with 403 generation_interval while the account's free allowance is used.
- * @summary Write a new Day 1 preview (text and image) in the background
+ * Writes Day 1 (text and picture) in the background on an uncommitted preview. Nothing is charged and nothing is saved as a calendar until POST /previews/{previewId}/approve. A preview is never listed; it can be opened and approved for 24 hours after its last change. Refused with 403 when approving couldn't be paid for: generation_interval (with nextEligibleAt) or free_calendar_pending.
+ * @summary Start a Day 1 preview (not a calendar yet)
  */
-export const PreviewCalendarParams = zod.object({
-  "calendarId": zod.uuid()
+export const createPreviewBodyTitleMin = 1;
+export const createPreviewBodyTitleMax = 120;
+
+export const createPreviewBodyGoalMin = 1;
+export const createPreviewBodyGoalMax = 2000;
+
+export const createPreviewBodyTypeDetailMax = 200;
+
+export const createPreviewBodyDailyMinutesMin = 1;
+export const createPreviewBodyDailyMinutesMax = 240;
+
+export const createPreviewBodyDayCountDefault = 24;
+export const createPreviewBodyThemeNameMin = 1;
+export const createPreviewBodyThemeNameMax = 80;
+
+
+
+export const CreatePreviewBody = zod.object({
+  "title": zod.string().min(createPreviewBodyTitleMin).max(createPreviewBodyTitleMax),
+  "goal": zod.string().min(createPreviewBodyGoalMin).max(createPreviewBodyGoalMax),
+  "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
+  "typeDetail": zod.string().max(createPreviewBodyTypeDetailMax).optional(),
+  "artMode": zod.enum(['coloring', 'image']).optional(),
+  "dailyMinutes": zod.int().min(createPreviewBodyDailyMinutesMin).max(createPreviewBodyDailyMinutesMax).optional(),
+  "progressiveDifficulty": zod.boolean().optional(),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(createPreviewBodyDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
+  "theme": zod.object({
+  "name": zod.string().min(createPreviewBodyThemeNameMin).max(createPreviewBodyThemeNameMax),
+  "colors": zod.record(zod.string(), zod.string()).optional(),
+  "thumbnailKey": zod.string().optional()
+})
 })
 
-export const previewCalendarResponseOneDayCountDefault = 24;
-export const previewCalendarResponseOneThemeNameMin = 1;
-export const previewCalendarResponseOneThemeNameMax = 80;
+export const createPreviewResponseOneDayCountDefault = 24;
+export const createPreviewResponseOneThemeNameMin = 1;
+export const createPreviewResponseOneThemeNameMax = 80;
 
-export const previewCalendarResponseTwoDaysItemDayNumberMin = 1;
-export const previewCalendarResponseTwoDaysItemDayNumberMax = 24;
+export const createPreviewResponseTwoDaysItemDayNumberMin = 1;
+export const createPreviewResponseTwoDaysItemDayNumberMax = 24;
 
 
 
-export const PreviewCalendarResponse = zod.object({
+export const CreatePreviewResponse = zod.object({
   "id": zod.uuid(),
   "title": zod.string(),
   "goal": zod.string(),
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
-  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(previewCalendarResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
-  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(createPreviewResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. A preview is "previewing" (Day 1 only), then "preview_ready" (with generationError and no Day 1 if it failed). Approving it makes it a calendar, "generating" (remaining days), ending "complete" or "failed" (finish with POST /calendars/{calendarId}/generate).\n'),
   "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
-  "name": zod.string().min(previewCalendarResponseOneThemeNameMin).max(previewCalendarResponseOneThemeNameMax),
+  "name": zod.string().min(createPreviewResponseOneThemeNameMin).max(createPreviewResponseOneThemeNameMax),
   "colors": zod.record(zod.string(), zod.string()).optional(),
   "thumbnailKey": zod.string().optional()
 }),
@@ -337,7 +292,9 @@ export const PreviewCalendarResponse = zod.object({
   "timeZone": zod.string(),
   "shareToken": zod.string().nullable(),
   "unlockedDays": zod.int(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date().describe('Changes whenever Day 1 or the calendar changes; a preview\'s version.'),
+  "approvedAt": zod.coerce.date().nullable().describe('When Day 1 was approved; null for a preview (and older calendars).')
 }).and(zod.object({
   "typeDetail": zod.string().nullable(),
   "artMode": zod.union([zod.enum(['coloring', 'image']),zod.null()]),
@@ -345,7 +302,7 @@ export const PreviewCalendarResponse = zod.object({
   "progressiveDifficulty": zod.boolean(),
   "publishedAt": zod.coerce.date().nullable(),
   "days": zod.array(zod.object({
-  "dayNumber": zod.int().min(previewCalendarResponseTwoDaysItemDayNumberMin).max(previewCalendarResponseTwoDaysItemDayNumberMax),
+  "dayNumber": zod.int().min(createPreviewResponseTwoDaysItemDayNumberMin).max(createPreviewResponseTwoDaysItemDayNumberMax),
   "title": zod.string().nullable(),
   "body": zod.string().nullable(),
   "imageKey": zod.string().nullable(),
@@ -355,8 +312,184 @@ export const PreviewCalendarResponse = zod.object({
 
 
 /**
- * Accepts the Day 1 preview and generates all remaining empty days (also retries after a failed run). Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Refused while a preview is being written. Keeping the preview is what counts a free calendar, once per calendar: retries and repeat requests never count again. If the calendar isn't counted yet and the account's free allowance is used, refused with 403 generation_interval.
- * @summary Generate every empty day in the background with AI and safety moderation
+ * 404 if it doesn't exist, isn't yours or has expired; 409 preview_approved if it was approved (open it as GET /calendars/{previewId}).
+ * @summary A Day 1 preview that hasn't been approved
+ */
+export const GetPreviewParams = zod.object({
+  "previewId": zod.uuid()
+})
+
+export const getPreviewResponseOneDayCountDefault = 24;
+export const getPreviewResponseOneThemeNameMin = 1;
+export const getPreviewResponseOneThemeNameMax = 80;
+
+export const getPreviewResponseTwoDaysItemDayNumberMin = 1;
+export const getPreviewResponseTwoDaysItemDayNumberMax = 24;
+
+
+
+export const GetPreviewResponse = zod.object({
+  "id": zod.uuid(),
+  "title": zod.string(),
+  "goal": zod.string(),
+  "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
+  "status": zod.enum(['draft', 'published']),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(getPreviewResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. A preview is "previewing" (Day 1 only), then "preview_ready" (with generationError and no Day 1 if it failed). Approving it makes it a calendar, "generating" (remaining days), ending "complete" or "failed" (finish with POST /calendars/{calendarId}/generate).\n'),
+  "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
+  "theme": zod.object({
+  "name": zod.string().min(getPreviewResponseOneThemeNameMin).max(getPreviewResponseOneThemeNameMax),
+  "colors": zod.record(zod.string(), zod.string()).optional(),
+  "thumbnailKey": zod.string().optional()
+}),
+  "startDate": zod.string().nullable().describe('YYYY-MM-DD'),
+  "timeZone": zod.string(),
+  "shareToken": zod.string().nullable(),
+  "unlockedDays": zod.int(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date().describe('Changes whenever Day 1 or the calendar changes; a preview\'s version.'),
+  "approvedAt": zod.coerce.date().nullable().describe('When Day 1 was approved; null for a preview (and older calendars).')
+}).and(zod.object({
+  "typeDetail": zod.string().nullable(),
+  "artMode": zod.union([zod.enum(['coloring', 'image']),zod.null()]),
+  "dailyMinutes": zod.int().nullable(),
+  "progressiveDifficulty": zod.boolean(),
+  "publishedAt": zod.coerce.date().nullable(),
+  "days": zod.array(zod.object({
+  "dayNumber": zod.int().min(getPreviewResponseTwoDaysItemDayNumberMin).max(getPreviewResponseTwoDaysItemDayNumberMax),
+  "title": zod.string().nullable(),
+  "body": zod.string().nullable(),
+  "imageKey": zod.string().nullable(),
+  "content": zod.record(zod.string(), zod.unknown())
+}))
+}))
+
+
+/**
+ * @summary Throw away a Day 1 preview
+ */
+export const DiscardPreviewParams = zod.object({
+  "previewId": zod.uuid()
+})
+
+export const DiscardPreviewResponse = zod.void()
+
+
+/**
+ * Only before approval. Refused with 403 like POST /previews, and 409 while Day 1 is still being written or once approved.
+ * @summary Write a different Day 1 for a preview that isn't approved
+ */
+export const RetryPreviewParams = zod.object({
+  "previewId": zod.uuid()
+})
+
+export const retryPreviewResponseOneDayCountDefault = 24;
+export const retryPreviewResponseOneThemeNameMin = 1;
+export const retryPreviewResponseOneThemeNameMax = 80;
+
+export const retryPreviewResponseTwoDaysItemDayNumberMin = 1;
+export const retryPreviewResponseTwoDaysItemDayNumberMax = 24;
+
+
+
+export const RetryPreviewResponse = zod.object({
+  "id": zod.uuid(),
+  "title": zod.string(),
+  "goal": zod.string(),
+  "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
+  "status": zod.enum(['draft', 'published']),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(retryPreviewResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. A preview is "previewing" (Day 1 only), then "preview_ready" (with generationError and no Day 1 if it failed). Approving it makes it a calendar, "generating" (remaining days), ending "complete" or "failed" (finish with POST /calendars/{calendarId}/generate).\n'),
+  "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
+  "theme": zod.object({
+  "name": zod.string().min(retryPreviewResponseOneThemeNameMin).max(retryPreviewResponseOneThemeNameMax),
+  "colors": zod.record(zod.string(), zod.string()).optional(),
+  "thumbnailKey": zod.string().optional()
+}),
+  "startDate": zod.string().nullable().describe('YYYY-MM-DD'),
+  "timeZone": zod.string(),
+  "shareToken": zod.string().nullable(),
+  "unlockedDays": zod.int(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date().describe('Changes whenever Day 1 or the calendar changes; a preview\'s version.'),
+  "approvedAt": zod.coerce.date().nullable().describe('When Day 1 was approved; null for a preview (and older calendars).')
+}).and(zod.object({
+  "typeDetail": zod.string().nullable(),
+  "artMode": zod.union([zod.enum(['coloring', 'image']),zod.null()]),
+  "dailyMinutes": zod.int().nullable(),
+  "progressiveDifficulty": zod.boolean(),
+  "publishedAt": zod.coerce.date().nullable(),
+  "days": zod.array(zod.object({
+  "dayNumber": zod.int().min(retryPreviewResponseTwoDaysItemDayNumberMin).max(retryPreviewResponseTwoDaysItemDayNumberMax),
+  "title": zod.string().nullable(),
+  "body": zod.string().nullable(),
+  "imageKey": zod.string().nullable(),
+  "content": zod.record(zod.string(), zod.unknown())
+}))
+}))
+
+
+/**
+ * In one transaction under the account's lock: charges the free calendar (or, with billing on, one paid extra calendar) exactly once, keeps this exact Day 1 (previewVersion must match the preview's updatedAt, else 409 preview_changed) and queues the remaining days. The calendar keeps the preview's id. Approving again returns the same calendar without charging. After approval Day 1 can't be replaced and the calendar can't be restarted. 403 if nothing can pay for it, 409 while Day 1 is being written or has none, 410 preview_expired.
+ * @summary Approve Day 1, making the calendar yours and writing the rest
+ */
+export const ApprovePreviewParams = zod.object({
+  "previewId": zod.uuid()
+})
+
+export const ApprovePreviewBody = zod.object({
+  "previewVersion": zod.coerce.date().describe('The preview\'s updatedAt as shown to the owner.')
+})
+
+export const approvePreviewResponseOneDayCountDefault = 24;
+export const approvePreviewResponseOneThemeNameMin = 1;
+export const approvePreviewResponseOneThemeNameMax = 80;
+
+export const approvePreviewResponseTwoDaysItemDayNumberMin = 1;
+export const approvePreviewResponseTwoDaysItemDayNumberMax = 24;
+
+
+
+export const ApprovePreviewResponse = zod.object({
+  "id": zod.uuid(),
+  "title": zod.string(),
+  "goal": zod.string(),
+  "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
+  "status": zod.enum(['draft', 'published']),
+  "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(approvePreviewResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. A preview is "previewing" (Day 1 only), then "preview_ready" (with generationError and no Day 1 if it failed). Approving it makes it a calendar, "generating" (remaining days), ending "complete" or "failed" (finish with POST /calendars/{calendarId}/generate).\n'),
+  "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
+  "theme": zod.object({
+  "name": zod.string().min(approvePreviewResponseOneThemeNameMin).max(approvePreviewResponseOneThemeNameMax),
+  "colors": zod.record(zod.string(), zod.string()).optional(),
+  "thumbnailKey": zod.string().optional()
+}),
+  "startDate": zod.string().nullable().describe('YYYY-MM-DD'),
+  "timeZone": zod.string(),
+  "shareToken": zod.string().nullable(),
+  "unlockedDays": zod.int(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date().describe('Changes whenever Day 1 or the calendar changes; a preview\'s version.'),
+  "approvedAt": zod.coerce.date().nullable().describe('When Day 1 was approved; null for a preview (and older calendars).')
+}).and(zod.object({
+  "typeDetail": zod.string().nullable(),
+  "artMode": zod.union([zod.enum(['coloring', 'image']),zod.null()]),
+  "dailyMinutes": zod.int().nullable(),
+  "progressiveDifficulty": zod.boolean(),
+  "publishedAt": zod.coerce.date().nullable(),
+  "days": zod.array(zod.object({
+  "dayNumber": zod.int().min(approvePreviewResponseTwoDaysItemDayNumberMin).max(approvePreviewResponseTwoDaysItemDayNumberMax),
+  "title": zod.string().nullable(),
+  "body": zod.string().nullable(),
+  "imageKey": zod.string().nullable(),
+  "content": zod.record(zod.string(), zod.unknown())
+}))
+}))
+
+
+/**
+ * Recovery only: writes days that are still empty (and, for Art and Build, missing pictures) on the same approved calendar, after a failed or interrupted run. Never charges, never replaces a written day or picture, never restarts the calendar. Poll GET /calendars/{calendarId} until generationStatus is no longer "generating". Approving Day 1 is POST /previews/{previewId}/approve.
+ * @summary Finish an approved calendar's unfinished days in the background
  */
 export const GenerateCalendarParams = zod.object({
   "calendarId": zod.uuid()
@@ -378,7 +511,7 @@ export const GenerateCalendarResponse = zod.object({
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
   "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(generateCalendarResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
-  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. A preview is "previewing" (Day 1 only), then "preview_ready" (with generationError and no Day 1 if it failed). Approving it makes it a calendar, "generating" (remaining days), ending "complete" or "failed" (finish with POST /calendars/{calendarId}/generate).\n'),
   "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
   "name": zod.string().min(generateCalendarResponseOneThemeNameMin).max(generateCalendarResponseOneThemeNameMax),
@@ -389,7 +522,9 @@ export const GenerateCalendarResponse = zod.object({
   "timeZone": zod.string(),
   "shareToken": zod.string().nullable(),
   "unlockedDays": zod.int(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date().describe('Changes whenever Day 1 or the calendar changes; a preview\'s version.'),
+  "approvedAt": zod.coerce.date().nullable().describe('When Day 1 was approved; null for a preview (and older calendars).')
 }).and(zod.object({
   "typeDetail": zod.string().nullable(),
   "artMode": zod.union([zod.enum(['coloring', 'image']),zod.null()]),
@@ -437,7 +572,7 @@ export const PublishCalendarResponse = zod.object({
   "type": zod.enum(['art', 'build', 'prompt', 'recipe', 'quiz', 'challenge', 'mini_lesson']),
   "status": zod.enum(['draft', 'published']),
   "dayCount": zod.union([zod.literal(12),zod.literal(24)]).default(publishCalendarResponseOneDayCountDefault).describe('How many days the calendar has. Chosen at creation (default 24) and fixed after; calendars made before the choice existed are 24.\n'),
-  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".\n'),
+  "generationStatus": zod.enum(['previewing', 'preview_ready', 'generating', 'complete', 'failed']).describe('Server-side AI generation. A preview is "previewing" (Day 1 only), then "preview_ready" (with generationError and no Day 1 if it failed). Approving it makes it a calendar, "generating" (remaining days), ending "complete" or "failed" (finish with POST /calendars/{calendarId}/generate).\n'),
   "generationError": zod.string().nullable().describe('Why the last run left days empty (status "failed"), or a note on a ready preview (e.g. its image could not be made)\n'),
   "theme": zod.object({
   "name": zod.string().min(publishCalendarResponseOneThemeNameMin).max(publishCalendarResponseOneThemeNameMax),
@@ -448,7 +583,9 @@ export const PublishCalendarResponse = zod.object({
   "timeZone": zod.string(),
   "shareToken": zod.string().nullable(),
   "unlockedDays": zod.int(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date().describe('Changes whenever Day 1 or the calendar changes; a preview\'s version.'),
+  "approvedAt": zod.coerce.date().nullable().describe('When Day 1 was approved; null for a preview (and older calendars).')
 }).and(zod.object({
   "typeDetail": zod.string().nullable(),
   "artMode": zod.union([zod.enum(['coloring', 'image']),zod.null()]),

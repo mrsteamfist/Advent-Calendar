@@ -16,4 +16,5 @@ export const CurrentUserCreateBlockedReason = {
   free_calendar_limit: 'free_calendar_limit',
   paid_calendar_limit: 'paid_calendar_limit',
   generation_interval: 'generation_interval',
+  free_calendar_pending: 'free_calendar_pending',
 } as const;

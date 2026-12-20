@@ -8,6 +8,6 @@
 import type { ErrorResponse } from './errorResponse';
 
 /**
- * The calendar can't do this now: it is published, a preview or full generation is running, or it is past the preview stage
+ * Not possible now: the calendar is published, a preview or full generation is running, the preview was already approved or changed, or the preview has expired (410)
  */
 export type ConflictResponse = ErrorResponse;

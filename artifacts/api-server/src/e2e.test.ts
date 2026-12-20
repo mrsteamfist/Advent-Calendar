@@ -191,16 +191,48 @@ async function api(
 }
 
 /**
- * Move an account's counted calendars 25 days into the past, as if the free
- * allowance's interval had run out. For suites that make many calendars with
- * one account and aren't about the allowance.
+ * End the account's free month now, as if its reset date had passed (and
+ * any unfinished free calendar had finished). For suites that make many
+ * calendars with one account and aren't about the allowance.
  */
 async function letAllowanceInterval(userId: string | undefined) {
   if (!userId) return;
   await pglite.query(
-    "update generation_events set created_at = created_at - interval '25 days' where user_id = $1",
+    `update free_calendar_usages
+       set reset_at = now() - interval '1 second',
+           finalized_at = coalesce(finalized_at, now()),
+           finalized_by = coalesce(finalized_by, 'completed')
+     where user_id = $1`,
     [userId],
   );
+}
+
+/** A preview or a calendar, whichever `id` is now (owner view). */
+async function getAny(id: string, cookie: string) {
+  const calendar = await api("GET", `/calendars/${id}`, { cookie });
+  if (calendar.status !== 404) return calendar;
+  return api("GET", `/previews/${id}`, { cookie });
+}
+
+/** Approval (201) or a finishing run (202) started. */
+function assertStarted(res: { status: number; text: string }) {
+  assert.ok([201, 202].includes(res.status), `${res.status}: ${res.text}`);
+}
+
+/** Approve a preview's Day 1, as the owner last saw it. */
+async function approve(id: string, cookie: string) {
+  const preview = await api("GET", `/previews/${id}`, { cookie });
+  return api("POST", `/previews/${id}/approve`, {
+    cookie,
+    body: { previewVersion: preview.body.updatedAt ?? new Date(0).toISOString() },
+  });
+}
+
+/** Approve a preview, or finish an approved calendar's missing days. */
+async function keep(id: string, cookie: string) {
+  const preview = await api("GET", `/previews/${id}`, { cookie });
+  if (preview.status === 200) return approve(id, cookie);
+  return api("POST", `/calendars/${id}/generate`, { cookie });
 }
 
 function todayUtc(): string {
@@ -277,7 +309,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
   let shareToken: string;
 
   const getCalendar = async (id = calendarId) =>
-    (await api("GET", `/calendars/${id}`, { cookie: owner })).body;
+    (await getAny(id, owner)).body;
   const day = (detail: Json, n: number) =>
     detail.days.find((d: Json) => d.dayNumber === n);
   const promptsForDay = (n: number) =>
@@ -290,7 +322,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     assert.equal((await api("GET", "/me")).status, 401);
     assert.equal((await api("GET", "/calendars")).status, 401);
     assert.equal(
-      (await api("POST", "/calendars", { body: newCalendar })).status,
+      (await api("POST", "/previews", { body: newCalendar })).status,
       401,
     );
   });
@@ -301,7 +333,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     assert.equal(me.status, 200);
     assert.equal(me.body.canCreateCalendar, true);
 
-    const res = await api("POST", "/calendars", {
+    const res = await api("POST", "/previews", {
       cookie: owner,
       body: newCalendar,
     });
@@ -354,10 +386,8 @@ describe("end to end: preview, generate with AI, publish, share", () => {
 
   it("writes a new Day 1 preview on try again", async () => {
     const oldKey = day(await getCalendar(), 1).imageKey;
-    const res = await api("POST", `/calendars/${calendarId}/preview`, {
-      cookie: owner,
-    });
-    assert.equal(res.status, 202, res.text);
+    const res = await api("POST", `/previews/${calendarId}/retry`, { cookie: owner });
+    assertStarted(res);
     assert.equal(res.body.generationStatus, "previewing");
     assert.equal(day(res.body, 1).title, null, "the old preview is cleared");
     assert.equal(day(res.body, 1).imageKey, null);
@@ -376,16 +406,13 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     const { client, release } = gatedAi();
     setGenerationClient(client);
     try {
-      const res = await api("POST", `/calendars/${calendarId}/preview`, {
-        cookie: owner,
-      });
-      assert.equal(res.status, 202, res.text);
-      for (const path of ["generate", "preview"]) {
-        const busy = await api("POST", `/calendars/${calendarId}/${path}`, {
-          cookie: owner,
-          body: {},
-        });
-        assert.equal(busy.status, 409, `${path}: ${busy.text}`);
+      const res = await api("POST", `/previews/${calendarId}/retry`, { cookie: owner });
+      assertStarted(res);
+      for (const busy of [
+        await approve(calendarId, owner),
+        await api("POST", `/previews/${calendarId}/retry`, { cookie: owner }),
+      ]) {
+        assert.equal(busy.status, 409, busy.text);
         assert.equal(busy.body.error, "generation_in_progress");
       }
     } finally {
@@ -399,10 +426,8 @@ describe("end to end: preview, generate with AI, publish, share", () => {
   it("keeps a preview without a picture when the image fails", async () => {
     setGenerationClient(noImageAi);
     try {
-      const res = await api("POST", `/calendars/${calendarId}/preview`, {
-        cookie: owner,
-      });
-      assert.equal(res.status, 202, res.text);
+      const res = await api("POST", `/previews/${calendarId}/retry`, { cookie: owner });
+      assertStarted(res);
       await waitForGeneration(calendarId);
     } finally {
       setGenerationClient(fakeAi);
@@ -422,20 +447,19 @@ describe("end to end: preview, generate with AI, publish, share", () => {
   it("reports a failed preview and lets you try again", async () => {
     setGenerationClient(failingDayAi(1));
     try {
-      await api("POST", `/calendars/${calendarId}/preview`, { cookie: owner });
+      await api("POST", `/previews/${calendarId}/retry`, { cookie: owner });
       await waitForGeneration(calendarId);
     } finally {
       setGenerationClient(fakeAi);
     }
     const failed = await getCalendar();
-    assert.equal(failed.generationStatus, "failed");
+    // A failed preview is still a preview: no Day 1, an error, never a calendar.
+    assert.equal(failed.generationStatus, "preview_ready");
     assert.match(failed.generationError, /Try a different Day 1/);
     assert.equal(day(failed, 1).title, null);
 
-    const res = await api("POST", `/calendars/${calendarId}/preview`, {
-      cookie: owner,
-    });
-    assert.equal(res.status, 202, res.text);
+    const res = await api("POST", `/previews/${calendarId}/retry`, { cookie: owner });
+    assertStarted(res);
     await waitForGeneration(calendarId);
     const detail = await getCalendar();
     assert.equal(detail.generationStatus, "preview_ready");
@@ -443,13 +467,12 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     assert.ok(day(detail, 1).imageKey);
   });
 
-  it("refuses to publish until every day has content", async () => {
+  it("can't publish a preview: it isn't a calendar until Day 1 is approved", async () => {
     const res = await api("POST", `/calendars/${calendarId}/publish`, {
       cookie: owner,
       body: { startDate: todayUtc(), timeZone: "UTC" },
     });
-    assert.equal(res.status, 400);
-    assert.equal(res.body.error, "incomplete_days");
+    assert.equal(res.status, 404);
   });
 
   it("keeps the accepted preview as Day 1 and writes the rest on the server", async () => {
@@ -458,10 +481,8 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     // Day 7 fails on every try, so this run ends with one empty day.
     setGenerationClient(failingDayAi(7));
     try {
-      const res = await api("POST", `/calendars/${calendarId}/generate`, {
-        cookie: owner,
-      });
-      assert.equal(res.status, 202, res.text);
+      const res = await keep(calendarId, owner);
+      assertStarted(res);
       assert.equal(res.body.generationStatus, "generating");
       await waitForGeneration(calendarId);
     } finally {
@@ -480,15 +501,13 @@ describe("end to end: preview, generate with AI, publish, share", () => {
   });
 
   it("offers no new preview once the calendar is past the preview", async () => {
-    const res = await api("POST", `/calendars/${calendarId}/preview`, {
-      cookie: owner,
-    });
+    const res = await api("POST", `/previews/${calendarId}/retry`, { cookie: owner });
     assert.equal(res.status, 409);
-    assert.equal(res.body.error, "preview_not_available");
+    assert.equal(res.body.error, "preview_approved");
   });
 
   it("never offers a different Day 1 once Day 1 is kept, even if the rest failed", async () => {
-    const res = await api("POST", "/calendars", {
+    const res = await api("POST", "/previews", {
       cookie: owner,
       body: { ...newCalendar, title: "Kept, then failed", dayCount: 12 },
     });
@@ -509,7 +528,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
       },
     });
     try {
-      await api("POST", `/calendars/${id}/generate`, { cookie: owner });
+      await keep(id, owner);
       await waitForGeneration(id);
     } finally {
       setGenerationClient(fakeAi);
@@ -517,16 +536,16 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     const failed = await getCalendar(id);
     assert.equal(failed.generationStatus, "failed");
     assert.deepEqual(day(failed, 1), kept);
-    const retry = await api("POST", `/calendars/${id}/preview`, { cookie: owner });
+    const retry = await api("POST", `/previews/${id}/retry`, { cookie: owner });
     assert.equal(retry.status, 409, retry.text);
-    assert.equal(retry.body.error, "preview_not_available");
+    assert.equal(retry.body.error, "preview_approved");
     assert.deepEqual(day(await getCalendar(id), 1), kept, "Day 1 stays as kept");
     assert.equal((await api("DELETE", `/calendars/${id}`, { cookie: owner })).status, 204);
   });
 
   it("blocks unsafe calendar inputs before calling the AI", async () => {
     const before = aiPrompts.length;
-    const res = await api("POST", "/calendars", {
+    const res = await api("POST", "/previews", {
       cookie: owner,
       body: { ...newCalendar, goal: `Teach ${BLOCKED_TOPIC}` },
     });
@@ -539,7 +558,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     setGenerationClient(null);
     let id: string;
     try {
-      const res = await api("POST", "/calendars", {
+      const res = await api("POST", "/previews", {
         cookie: owner,
         body: { ...newCalendar, title: "No AI configured" },
       });
@@ -549,16 +568,14 @@ describe("end to end: preview, generate with AI, publish, share", () => {
       setGenerationClient(fakeAi);
     }
     const detail = await getCalendar(id);
-    assert.equal(detail.generationStatus, "failed");
+    assert.equal(detail.generationStatus, "preview_ready");
     assert.match(detail.generationError, /Replit's OpenAI AI Integration/);
-    assert.equal((await api("DELETE", `/calendars/${id}`, { cookie: owner })).status, 204);
+    assert.equal((await api("DELETE", `/previews/${id}`, { cookie: owner })).status, 204);
   });
 
   it("finishes the remaining days on the server when asked", async () => {
-    const res = await api("POST", `/calendars/${calendarId}/generate`, {
-      cookie: owner,
-    });
-    assert.equal(res.status, 202, res.text);
+    const res = await keep(calendarId, owner);
+    assertStarted(res);
     assert.equal(res.body.generationStatus, "generating");
     assert.equal(res.body.generationError, null);
     await waitForGeneration(calendarId);
@@ -693,9 +710,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     assert.equal(shared.status, 200);
     assert.equal(shared.body.days[0].title, "Generated title for day 1");
     // ...but they cannot open or change it as an owner.
-    const owned = await api("GET", `/calendars/${calendarId}`, {
-      cookie: other,
-    });
+    const owned = await getAny(calendarId, other);
     assert.equal(owned.status, 404);
     const del = await api("DELETE", `/calendars/${calendarId}`, {
       cookie: other,
@@ -709,7 +724,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
       body: { title: "Changed" },
     });
     assert.equal(patch.status, 409);
-    for (const path of ["generate", "preview", "publish"]) {
+    for (const path of ["generate", "publish"]) {
       const res = await api("POST", `/calendars/${calendarId}/${path}`, {
         cookie: owner,
         body:
@@ -717,6 +732,9 @@ describe("end to end: preview, generate with AI, publish, share", () => {
       });
       assert.equal(res.status, 409, `${path}: ${res.text}`);
     }
+    const retry = await api("POST", `/previews/${calendarId}/retry`, { cookie: owner });
+    assert.equal(retry.status, 409, retry.text);
+    assert.equal(retry.body.error, "preview_approved");
   });
 
   it("revokes the share link when the calendar is deleted", async () => {
@@ -730,7 +748,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
       404,
     );
     assert.equal(
-      (await api("GET", `/calendars/${calendarId}`, { cookie: owner })).status,
+      (await getAny(calendarId, owner)).status,
       404,
     );
   });
@@ -739,7 +757,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     const { client, release } = gatedAi();
     setGenerationClient(client);
     try {
-      const res = await api("POST", "/calendars", {
+      const res = await api("POST", "/previews", {
         cookie: owner,
         body: { ...newCalendar, title: "Deleted mid-preview" },
       });
@@ -747,13 +765,15 @@ describe("end to end: preview, generate with AI, publish, share", () => {
       assert.equal(res.body.generationStatus, "previewing");
       const id = res.body.id;
 
-      const del = await api("DELETE", `/calendars/${id}`, { cookie: owner });
+      // A preview is discarded, not deleted as a calendar.
+      assert.equal((await api("DELETE", `/calendars/${id}`, { cookie: owner })).status, 404);
+      const del = await api("DELETE", `/previews/${id}`, { cookie: owner });
       assert.equal(del.status, 204);
       release();
       await waitForGeneration(id);
 
       assert.equal(
-        (await api("GET", `/calendars/${id}`, { cookie: owner })).status,
+        (await getAny(id, owner)).status,
         404,
       );
       assert.equal(
@@ -777,7 +797,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
   });
 
   it("deletes a calendar while the rest of its days are being written", async () => {
-    const res = await api("POST", "/calendars", {
+    const res = await api("POST", "/previews", {
       cookie: owner,
       body: { ...newCalendar, title: "Deleted mid-generation" },
     });
@@ -786,10 +806,8 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     const { client, release } = gatedAi();
     setGenerationClient(client);
     try {
-      const gen = await api("POST", `/calendars/${id}/generate`, {
-        cookie: owner,
-      });
-      assert.equal(gen.status, 202, gen.text);
+      const gen = await keep(id, owner);
+      assertStarted(gen);
       const del = await api("DELETE", `/calendars/${id}`, { cookie: owner });
       assert.equal(del.status, 204);
       release();
@@ -809,13 +827,21 @@ describe("end to end: preview, generate with AI, publish, share", () => {
   });
 
   it("fills empty days by hand but never overwrites a written one", async () => {
-    const res = await api("POST", "/calendars", {
+    const res = await api("POST", "/previews", {
       cookie: owner,
       body: { ...newCalendar, title: "Hand fill" },
     });
     const id = res.body.id;
     await waitForGeneration(id);
     const preview = day(await getCalendar(id), 1);
+    // Approve; Day 2 fails, so it is left empty to fill by hand.
+    setGenerationClient(failingDayAi(2));
+    try {
+      assertStarted(await approve(id, owner));
+      await waitForGeneration(id);
+    } finally {
+      setGenerationClient(fakeAi);
+    }
 
     // Day 1 is written: the whole request is refused, nothing is saved.
     const mixed = await api("PATCH", `/calendars/${id}`, {
@@ -840,25 +866,15 @@ describe("end to end: preview, generate with AI, publish, share", () => {
   });
 
   it("opens every day once the start date is 24+ days ago", async () => {
-    const res = await api("POST", "/calendars", {
+    const res = await api("POST", "/previews", {
       cookie: owner,
       body: { ...newCalendar, title: "Started long ago" },
     });
     assert.equal(res.status, 201, res.text);
     const id = res.body.id;
     await waitForGeneration(id);
-    const patch = await api("PATCH", `/calendars/${id}`, {
-      cookie: owner,
-      body: {
-        // Day 1 is the kept preview; only empty days can be filled.
-        days: Array.from({ length: 23 }, (_, i) => ({
-          dayNumber: i + 2,
-          title: `Hand-written day ${i + 2}`,
-          body: "Written by hand.",
-        })),
-      },
-    });
-    assert.equal(patch.status, 200, patch.text);
+    assertStarted(await approve(id, owner));
+    await waitForGeneration(id);
     const longAgo = new Date(Date.now() - 40 * 86_400_000)
       .toISOString()
       .slice(0, 10);
@@ -871,7 +887,7 @@ describe("end to end: preview, generate with AI, publish, share", () => {
     const shared = await api("GET", `/shared/${published.body.shareToken}`);
     assert.equal(shared.body.unlockedDays, 24);
     assert.ok(shared.body.days.every((d: Json) => d.state === "open"));
-    assert.equal(shared.body.days[23].title, "Hand-written day 24");
+    assert.equal(shared.body.days[23].title, "Generated title for day 24");
   });
 
   it("returns 404 for an unknown share link", async () => {
@@ -887,7 +903,7 @@ describe("calendar length: 12 or 24 days", () => {
   const day = (detail: Json, n: number) =>
     detail.days.find((d: Json) => d.dayNumber === n);
   const getCalendar = async (id: string) =>
-    (await api("GET", `/calendars/${id}`, { cookie: owner })).body;
+    (await getAny(id, owner)).body;
 
   before(async () => {
     owner = await signIn("e2e-length-owner");
@@ -895,7 +911,7 @@ describe("calendar length: 12 or 24 days", () => {
 
   it("accepts only 12 or 24", async () => {
     for (const dayCount of [0, 10, 13, 23, 25, 30, "12", null]) {
-      const res = await api("POST", "/calendars", {
+      const res = await api("POST", "/previews", {
         cookie: owner,
         body: { ...newCalendar, dayCount },
       });
@@ -906,7 +922,7 @@ describe("calendar length: 12 or 24 days", () => {
 
   it("makes a 12-day calendar whose Day 1 preview says 12", async () => {
     const before = aiPrompts.length;
-    const res = await api("POST", "/calendars", {
+    const res = await api("POST", "/previews", {
       cookie: owner,
       body: { ...newCalendar, title: "Twelve days", dayCount: 12 },
     });
@@ -924,17 +940,16 @@ describe("calendar length: 12 or 24 days", () => {
     assert.match(aiPrompts[aiPrompts.length - 1], /12-day learning advent calendar/);
     assert.match(imagePrompts[imagePrompts.length - 1], /12-day advent calendar/);
 
+    // A preview isn't listed; it is once Day 1 is approved (next test).
     const list = await api("GET", "/calendars", { cookie: owner });
-    assert.equal(list.body.find((c: Json) => c.id === twelveId).dayCount, 12);
+    assert.equal(list.body.find((c: Json) => c.id === twelveId), undefined);
   });
 
   it("keeps the same Day 1 and writes exactly 12 days when accepted", async () => {
     const preview = day(await getCalendar(twelveId), 1);
     const before = aiPrompts.length;
-    const res = await api("POST", `/calendars/${twelveId}/generate`, {
-      cookie: owner,
-    });
-    assert.equal(res.status, 202, res.text);
+    const res = await keep(twelveId, owner);
+    assertStarted(res);
     await waitForGeneration(twelveId);
 
     const detail = await getCalendar(twelveId);
@@ -994,13 +1009,13 @@ describe("calendar length: 12 or 24 days", () => {
   });
 
   it("opens a 12-day calendar one day at a time in its time zone", async () => {
-    const res = await api("POST", "/calendars", {
+    const res = await api("POST", "/previews", {
       cookie: owner,
       body: { ...newCalendar, title: "Twelve, starting today", dayCount: 12 },
     });
     const id = res.body.id;
     await waitForGeneration(id);
-    await api("POST", `/calendars/${id}/generate`, { cookie: owner });
+    await keep(id, owner);
     await waitForGeneration(id);
     const published = await api("POST", `/calendars/${id}/publish`, {
       cookie: owner,
@@ -1041,10 +1056,8 @@ describe("calendar length: 12 or 24 days", () => {
     assert.equal(publish.status, 400);
     assert.match(publish.body.message, /Empty days: 1, 2, .* 24\./);
 
-    const gen = await api("POST", `/calendars/${legacyId}/generate`, {
-      cookie: owner,
-    });
-    assert.equal(gen.status, 202, gen.text);
+    const gen = await keep(legacyId, owner);
+    assertStarted(gen);
     await waitForGeneration(legacyId);
     const done = await getCalendar(legacyId);
     assert.equal(done.generationStatus, "complete");
@@ -1087,7 +1100,7 @@ describe("all seven calendar types", () => {
   for (const [type, fields] of Object.entries(expected)) {
     it(`writes ${type} days with ${type} content, Day 1 first with an image`, async () => {
       const imagesBefore = imagePrompts.length;
-      const res = await api("POST", "/calendars", {
+      const res = await api("POST", "/previews", {
         cookie: owner,
         body: {
           ...newCalendar,
@@ -1101,7 +1114,7 @@ describe("all seven calendar types", () => {
       const id = res.body.id;
       await waitForGeneration(id);
 
-      const preview = (await api("GET", `/calendars/${id}`, { cookie: owner })).body;
+      const preview = (await getAny(id, owner)).body;
       assert.equal(preview.generationStatus, "preview_ready", type);
       const day1 = preview.days[0];
       for (const field of fields) {
@@ -1119,9 +1132,9 @@ describe("all seven calendar types", () => {
         assert.match(imagePrompt, /reference picture/);
       }
 
-      await api("POST", `/calendars/${id}/generate`, { cookie: owner });
+      await keep(id, owner);
       await waitForGeneration(id);
-      const done = (await api("GET", `/calendars/${id}`, { cookie: owner })).body;
+      const done = (await getAny(id, owner)).body;
       assert.equal(done.generationStatus, "complete", type);
       assert.equal(done.days.length, 12);
       for (const d of done.days) {
@@ -1179,14 +1192,14 @@ describe("all seven calendar types", () => {
       },
     });
     try {
-      const res = await api("POST", "/calendars", {
+      const res = await api("POST", "/previews", {
         cookie: owner,
         body: { ...newCalendar, title: "Incomplete recipes", type: "recipe", dayCount: 12 },
       });
       const id = res.body.id;
       await waitForGeneration(id);
-      const detail = (await api("GET", `/calendars/${id}`, { cookie: owner })).body;
-      assert.equal(detail.generationStatus, "failed");
+      const detail = (await getAny(id, owner)).body;
+      assert.equal(detail.generationStatus, "preview_ready", "a failed preview stays a preview");
       assert.match(detail.generationError, /left out ingredients for Day 1/);
       assert.equal(detail.days[0].title, null, "nothing half-made is saved");
     } finally {
@@ -1200,7 +1213,7 @@ describe("Art and Build pictures for every day", () => {
   // Not about the free allowance: each test may make another calendar.
   beforeEach(() => letAllowanceInterval(owner));
   const get = async (id: string) =>
-    (await api("GET", `/calendars/${id}`, { cookie: owner })).body;
+    (await getAny(id, owner)).body;
   const day = (detail: Json, n: number) =>
     detail.days.find((d: Json) => d.dayNumber === n);
   const imagesFor = (from: number, n: number, count: number) =>
@@ -1222,7 +1235,7 @@ describe("Art and Build pictures for every day", () => {
 
   /** Create a calendar and wait for its Day 1 preview. */
   async function previewed(body: Json) {
-    const res = await api("POST", "/calendars", {
+    const res = await api("POST", "/previews", {
       cookie: owner,
       body: { ...newCalendar, ...body },
     });
@@ -1233,8 +1246,8 @@ describe("Art and Build pictures for every day", () => {
 
   /** Accept the preview and wait for the rest. */
   async function accepted(id: string) {
-    const res = await api("POST", `/calendars/${id}/generate`, { cookie: owner });
-    assert.equal(res.status, 202, res.text);
+    const res = await keep(id, owner);
+    assertStarted(res);
     await waitForGeneration(id);
     return get(id);
   }
@@ -1457,267 +1470,399 @@ describe("Art and Build pictures for every day", () => {
 
 });
 
-describe("free allowance: one calendar every 25 days", () => {
-  const DAY_MS = 86_400_000;
+describe("no drafts: approving Day 1 makes the calendar, one free per month", () => {
   const RULE =
-    "You can create one free calendar every 25 days, whether you choose 12 or 24 days.";
+    "One free calendar per month. Your next calendar unlocks one month after you approve Day 1.";
   const me = async (user: string) => (await api("GET", "/me", { cookie: user })).body;
-  const counted = async (user: string) =>
+  const usages = async (user: string) =>
     (
-      await pglite.query<{ n: number }>(
-        "select count(*)::int as n from generation_events where user_id = $1",
+      await pglite.query<{ calendar_id: string; approved_at: Date; reset_at: Date | null; finalized_by: string | null; finalized_at: Date | null }>(
+        "select calendar_id, approved_at, reset_at, finalized_by, finalized_at from free_calendar_usages where user_id = $1 order by approved_at",
         [user],
       )
-    ).rows[0].n;
-  const create = (user: string, dayCount: 12 | 24, title = `A ${dayCount}-day calendar`) =>
-    api("POST", "/calendars", {
-      cookie: user,
-      body: { ...newCalendar, title, dayCount },
-    });
-  /** Create a calendar and wait for its Day 1 preview. */
+    ).rows;
+  const start = (user: string, dayCount: 12 | 24, title = `A ${dayCount}-day calendar`) =>
+    api("POST", "/previews", { cookie: user, body: { ...newCalendar, title, dayCount } });
+  /** Start a preview and wait for Day 1. */
   const previewed = async (user: string, dayCount: 12 | 24) => {
-    const res = await create(user, dayCount);
+    const res = await start(user, dayCount);
     assert.equal(res.status, 201, res.text);
     await waitForGeneration(res.body.id);
     return res.body.id as string;
   };
-  const keep = (user: string, id: string) =>
-    api("POST", `/calendars/${id}/generate`, { cookie: user });
+  /** Approve and wait for the whole calendar. */
+  const approved = async (user: string, id: string) => {
+    const res = await approve(id, user);
+    assert.equal(res.status, 201, res.text);
+    await waitForGeneration(id);
+    return res;
+  };
   const assertBlocked = (res: { status: number; body: Json; text: string }, next?: Date) => {
     assert.equal(res.status, 403, res.text);
     assert.equal(res.body.error, "generation_interval");
     assert.ok(res.body.message.startsWith(RULE), res.body.message);
     assert.match(res.body.message, /existing calendars are still available/);
-    assert.ok(res.body.nextEligibleAt);
     if (next) assert.equal(res.body.nextEligibleAt, next.toISOString());
   };
+  const assertPending = (res: { status: number; body: Json; text: string }) => {
+    assert.equal(res.status, 403, res.text);
+    assert.equal(res.body.error, "free_calendar_pending");
+    assert.ok(res.body.message.startsWith(RULE), res.body.message);
+  };
+  const resetFor = (approvedAt: Date) => {
+    // Independent of the server code: same UTC day next month, else the 1st after.
+    const d = approvedAt;
+    const y = d.getUTCFullYear(), m = d.getUTCMonth(), day = d.getUTCDate();
+    const ny = m === 11 ? y + 1 : y, nm = (m + 1) % 12;
+    const last = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+    const t = [d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()] as const;
+    return day <= last ? new Date(Date.UTC(ny, nm, day, ...t)) : new Date(Date.UTC(ny, nm + 1, 1, ...t));
+  };
 
-  it("counts a calendar once its preview is kept, not when the preview is made", async () => {
-    const user = await signIn("allowance-first");
-    const before = await me(user);
-    assert.equal(before.canCreateCalendar, true);
-    assert.equal(before.nextEligibleGenerationAt, null);
-
+  it("keeps a Day 1 preview out of the account: never listed, never a calendar, never charged", async () => {
+    const user = await signIn("nodraft-preview");
     const id = await previewed(user, 24);
-    assert.equal(await counted(user), 0, "a preview is not counted");
+    assert.equal((await api("GET", "/calendars", { cookie: user })).body.length, 0);
+    assert.equal((await api("GET", `/calendars/${id}`, { cookie: user })).status, 404);
+    for (const path of ["generate", "publish"]) {
+      const res = await api("POST", `/calendars/${id}/${path}`, { cookie: user, body: { startDate: todayUtc(), timeZone: "UTC" } });
+      assert.equal(res.status, 404, `${path}: ${res.text}`);
+    }
+    assert.equal((await api("PATCH", `/calendars/${id}`, { cookie: user, body: { title: "x" } })).status, 404);
+    assert.equal((await api("DELETE", `/calendars/${id}`, { cookie: user })).status, 404);
+    // A refresh of the create page finds the same preview, picture included.
+    const again = await api("GET", `/previews/${id}`, { cookie: user });
+    assert.equal(again.status, 200);
+    assert.equal(again.body.generationStatus, "preview_ready");
+    assert.equal(again.body.approvedAt, null);
+    assert.equal((await fetchImage(`/calendars/${id}/days/1/image`, user)).status, 200);
+    assert.deepEqual(await usages(user), []);
     assert.equal((await me(user)).canCreateCalendar, true);
+  });
 
-    const kept = await keep(user, id);
-    assert.equal(kept.status, 202, kept.text);
+  it("removes the old draft routes", async () => {
+    const user = await signIn("nodraft-routes");
+    const id = await previewed(user, 12);
+    assert.equal((await api("POST", "/calendars", { cookie: user, body: newCalendar })).status, 404);
+    assert.equal((await api("POST", `/calendars/${id}/preview`, { cookie: user })).status, 404);
+  });
+
+  it("charges nothing for an abandoned or discarded preview", async () => {
+    const user = await signIn("nodraft-abandon");
+    const abandoned = await previewed(user, 24);
+    const discarded = await previewed(user, 12);
+    assert.equal((await api("DELETE", `/previews/${discarded}`, { cookie: user })).status, 204);
+    assert.equal((await api("GET", `/previews/${discarded}`, { cookie: user })).status, 404);
+    assert.equal((await approve(discarded, user)).status, 404);
+    // An abandoned preview expires 24 hours after its last change.
+    await pglite.query("update calendars set updated_at = now() - interval '25 hours' where id = $1", [abandoned]);
+    assert.equal((await api("GET", `/previews/${abandoned}`, { cookie: user })).status, 404);
+    const late = await api("POST", `/previews/${abandoned}/approve`, {
+      cookie: user,
+      body: { previewVersion: new Date().toISOString() },
+    });
+    assert.equal(late.status, 410, late.text);
+    assert.equal(late.body.error, "preview_expired");
+    assert.deepEqual(await usages(user), []);
+    assert.equal((await me(user)).canCreateCalendar, true);
+    // Nothing was deleted from the database.
+    const { rows } = await pglite.query<{ n: number }>("select count(*)::int as n from calendars where id in ($1, $2)", [abandoned, discarded]);
+    assert.equal(rows[0].n, 2);
+  });
+
+  it("approves only the Day 1 the owner saw", async () => {
+    const user = await signIn("nodraft-version");
+    const id = await previewed(user, 12);
+    const seen = (await api("GET", `/previews/${id}`, { cookie: user })).body;
+    assert.equal((await api("POST", `/previews/${id}/retry`, { cookie: user })).status, 202);
     await waitForGeneration(id);
-    assert.equal(await counted(user), 1);
+    const stale = await api("POST", `/previews/${id}/approve`, { cookie: user, body: { previewVersion: seen.updatedAt } });
+    assert.equal(stale.status, 409, stale.text);
+    assert.equal(stale.body.error, "preview_changed");
+    assert.deepEqual(await usages(user), []);
+  });
 
-    const [event] = (
-      await pglite.query<{ created_at: Date }>(
-        "select created_at from generation_events where user_id = $1",
-        [user],
-      )
-    ).rows;
-    const next = new Date(new Date(event.created_at).getTime() + 25 * DAY_MS);
+  it("at approval charges once, keeps that exact Day 1, and queues the rest", async () => {
+    const user = await signIn("nodraft-approve");
+    const id = await previewed(user, 24);
+    const preview = (await api("GET", `/previews/${id}`, { cookie: user })).body;
+    const { client, release } = gatedAi();
+    setGenerationClient(client);
+    try {
+      const res = await api("POST", `/previews/${id}/approve`, { cookie: user, body: { previewVersion: preview.updatedAt } });
+      assert.equal(res.status, 201, res.text);
+      assert.equal(res.body.id, id, "the calendar keeps the preview's id");
+      assert.equal(res.body.generationStatus, "generating");
+      assert.ok(res.body.approvedAt);
+      assert.deepEqual(res.body.days[0], preview.days[0], "that exact Day 1");
+
+      // Pending: the free calendar is reserved, its reset date not yet set.
+      const [usage] = await usages(user);
+      assert.equal(usage.calendar_id, id);
+      assert.equal(new Date(usage.approved_at).toISOString(), res.body.approvedAt);
+      assert.equal(usage.reset_at, null);
+      const pending = await me(user);
+      assert.equal(pending.canCreateCalendar, false);
+      assert.equal(pending.createBlockedReason, "free_calendar_pending");
+      assert.equal(pending.nextEligibleGenerationAt, null);
+      assertPending(await start(user, 12));
+
+      // A double click or a retried request: same calendar, no second charge.
+      const twice = await Promise.all([
+        api("POST", `/previews/${id}/approve`, { cookie: user, body: { previewVersion: preview.updatedAt } }),
+        api("POST", `/previews/${id}/approve`, { cookie: user, body: { previewVersion: preview.updatedAt } }),
+      ]);
+      assert.deepEqual(twice.map((r) => r.status), [200, 200]);
+      assert.ok(twice.every((r) => r.body.id === id));
+      // No reset or restart once approved.
+      const retry = await api("POST", `/previews/${id}/retry`, { cookie: user });
+      assert.equal(retry.status, 409, retry.text);
+      assert.equal(retry.body.error, "preview_approved");
+      assert.equal((await api("DELETE", `/previews/${id}`, { cookie: user })).status, 409);
+      assert.equal((await api("GET", `/previews/${id}`, { cookie: user })).body.error, "preview_approved");
+    } finally {
+      release();
+      await waitForGeneration(id);
+      setGenerationClient(fakeAi);
+    }
+
+    const done = (await api("GET", `/calendars/${id}`, { cookie: user })).body;
+    assert.equal(done.generationStatus, "complete");
+    assert.deepEqual(done.days[0], preview.days[0], "Day 1 is still the approved one");
+    assert.equal(done.days.length, 24);
+    assert.ok(done.days.every((d: Json) => d.title));
+    const list = await api("GET", "/calendars", { cookie: user });
+    assert.deepEqual(list.body.map((c: Json) => c.id), [id]);
+
+    // Completion stores the reset date, computed from the approval time.
+    const [usage] = await usages(user);
+    assert.equal(usages.length, 1);
+    const reset = resetFor(new Date(usage.approved_at));
+    assert.equal(new Date(usage.reset_at!).toISOString(), reset.toISOString());
+    assert.equal(usage.finalized_by, "completed");
     const after = await me(user);
     assert.equal(after.canCreateCalendar, false);
     assert.equal(after.createBlockedReason, "generation_interval");
-    assert.equal(new Date(after.nextEligibleGenerationAt).toISOString(), next.toISOString());
-
-    // A second calendar is blocked whatever its length.
-    assertBlocked(await create(user, 12), next);
-    assertBlocked(await create(user, 24), next);
-    assert.equal(await counted(user), 1);
-
-    // The existing calendar stays available.
-    const list = await api("GET", "/calendars", { cookie: user });
-    assert.deepEqual(list.body.map((c: Json) => c.id), [id]);
-    const detail = await api("GET", `/calendars/${id}`, { cookie: user });
-    assert.equal(detail.status, 200);
-    assert.equal(detail.body.generationStatus, "complete");
-    const publish = await api("POST", `/calendars/${id}/publish`, {
-      cookie: user,
-      body: { startDate: todayUtc(), timeZone: "UTC" },
-    });
-    assert.equal(publish.status, 200, publish.text);
+    assert.equal(after.nextEligibleGenerationAt, reset.toISOString());
+    assertBlocked(await start(user, 12), reset);
+    assertBlocked(await start(user, 24), reset);
+    assert.equal((await usages(user)).length, 1);
   });
 
-  it("does not reset when a counted calendar is deleted", async () => {
-    const user = await signIn("allowance-delete");
+  it("can't change what an approved calendar is made from, or rewrite it", async () => {
+    const user = await signIn("nodraft-locked");
     const id = await previewed(user, 12);
-    assert.equal((await keep(user, id)).status, 202);
+    await approved(user, id);
+    const before = (await api("GET", `/calendars/${id}`, { cookie: user })).body;
+    const goal = await api("PATCH", `/calendars/${id}`, { cookie: user, body: { goal: "Something else" } });
+    assert.equal(goal.status, 409, goal.text);
+    assert.equal(goal.body.error, "calendar_approved");
+    const rename = await api("PATCH", `/calendars/${id}`, { cookie: user, body: { title: "Renamed" } });
+    assert.equal(rename.status, 200, rename.text);
+    // "Finish" on a finished calendar rewrites nothing and charges nothing.
+    const prompts = aiPrompts.length;
+    const finish = await api("POST", `/calendars/${id}/generate`, { cookie: user });
+    assert.equal(finish.status, 202, finish.text);
     await waitForGeneration(id);
-    const next = (await me(user)).nextEligibleGenerationAt;
-    assert.ok(next);
+    assert.equal(aiPrompts.length, prompts, "no day is written again");
+    const after = (await api("GET", `/calendars/${id}`, { cookie: user })).body;
+    assert.deepEqual(after.days, before.days);
+    const [usage] = await usages(user);
+    assert.equal((await usages(user)).length, 1);
+    assert.equal(usage.finalized_by, "completed");
+  });
 
+  it("finishes a failed calendar on the same calendar, without charging again, then sets the reset from approval", async () => {
+    const user = await signIn("nodraft-retry");
+    const id = await previewed(user, 24);
+    setGenerationClient(failingDayAi(5));
+    let approvedAt: string;
+    try {
+      approvedAt = (await approved(user, id)).body.approvedAt;
+    } finally {
+      setGenerationClient(fakeAi);
+    }
+    const failed = (await api("GET", `/calendars/${id}`, { cookie: user })).body;
+    assert.equal(failed.generationStatus, "failed");
+    assert.equal(failed.days[4].title, null);
+    // Failed is still pending: no reset date, no other free calendar.
+    assert.equal((await usages(user))[0].reset_at, null);
+    assert.equal((await me(user)).createBlockedReason, "free_calendar_pending");
+    assertPending(await start(user, 12));
+
+    const before = aiPrompts.length;
+    const finish = await api("POST", `/calendars/${id}/generate`, { cookie: user });
+    assert.equal(finish.status, 202, finish.text);
+    await waitForGeneration(id);
+    const written = aiPrompts.slice(before);
+    assert.equal(written.length, 1, "only the missing day");
+    assert.match(written[0], /Day to generate: Day 5 of 24/);
+    const done = (await api("GET", `/calendars/${id}`, { cookie: user })).body;
+    assert.equal(done.generationStatus, "complete");
+    for (const d of done.days) {
+      if (d.dayNumber !== 5) assert.deepEqual(d, failed.days[d.dayNumber - 1], `Day ${d.dayNumber} unchanged`);
+    }
+    const all = await usages(user);
+    assert.equal(all.length, 1, "no second charge");
+    assert.equal(new Date(all[0].reset_at!).toISOString(), resetFor(new Date(approvedAt!)).toISOString());
+  });
+
+  it("keeps the used free calendar and its reset date when calendars are deleted", async () => {
+    const user = await signIn("nodraft-delete");
+    const id = await previewed(user, 12);
+    await approved(user, id);
+    const [usage] = await usages(user);
     assert.equal((await api("DELETE", `/calendars/${id}`, { cookie: user })).status, 204);
-    assert.equal(await counted(user), 1);
-    const after = await me(user);
-    assert.equal(after.canCreateCalendar, false);
-    assert.equal(after.nextEligibleGenerationAt, next);
-    assertBlocked(await create(user, 12), new Date(next));
-  });
+    assert.deepEqual(await usages(user), [usage], "deleting changes nothing");
+    assert.equal((await me(user)).nextEligibleGenerationAt, new Date(usage.reset_at!).toISOString());
+    assertBlocked(await start(user, 24), new Date(usage.reset_at!));
 
-  it("never counts an abandoned or failed preview, and lets the account start again", async () => {
-    const user = await signIn("allowance-abandoned");
-    // Abandoned: previewed, tried again, then deleted without keeping it.
-    const abandoned = await previewed(user, 24);
-    const again = await api("POST", `/calendars/${abandoned}/preview`, { cookie: user });
-    assert.equal(again.status, 202, again.text);
-    await waitForGeneration(abandoned);
-    assert.equal((await api("DELETE", `/calendars/${abandoned}`, { cookie: user })).status, 204);
-    assert.equal(await counted(user), 0);
-
-    // Failed: Day 1 can't be written.
-    setGenerationClient(failingDayAi(1));
+    // Deleting one that never finished stores its reset date from approval.
+    const other = await signIn("nodraft-delete-pending");
+    const pendingId = await previewed(other, 24);
+    setGenerationClient(failingDayAi(3));
     try {
-      const res = await create(user, 12);
-      assert.equal(res.status, 201, res.text);
-      await waitForGeneration(res.body.id);
-      const failed = await api("GET", `/calendars/${res.body.id}`, { cookie: user });
-      assert.equal(failed.body.generationStatus, "failed");
+      await approved(other, pendingId);
     } finally {
       setGenerationClient(fakeAi);
     }
-    assert.equal(await counted(user), 0);
-    assert.equal((await me(user)).canCreateCalendar, true);
-    assert.equal((await create(user, 24)).status, 201);
+    const [pending] = await usages(other);
+    assert.equal(pending.reset_at, null);
+    assert.equal((await api("DELETE", `/calendars/${pendingId}`, { cookie: other })).status, 204);
+    const [after] = await usages(other);
+    assert.equal(after.finalized_by, "deleted_unfinished");
+    assert.equal(new Date(after.reset_at!).toISOString(), resetFor(new Date(pending.approved_at)).toISOString());
+    assert.equal((await me(other)).createBlockedReason, "generation_interval");
   });
 
-  it("charges a kept calendar once, however many times its run is retried", async () => {
-    const user = await signIn("allowance-retry");
-    // Every day fails, so even after it is kept Day 1 can be previewed again.
-    setGenerationClient({
-      images: fakeAi.images,
-      chat: {
-        completions: {
-          async create(): Promise<never> {
-            throw new Error("simulated AI outage");
-          },
-        },
-      },
-    });
-    let id: string;
-    try {
-      const res = await create(user, 12);
-      id = res.body.id;
-      await waitForGeneration(id);
-      // Keeping a failed preview writes every day, Day 1 included; all fail.
-      assert.equal((await keep(user, id)).status, 202);
-      await waitForGeneration(id);
-      const detail = (await api("GET", `/calendars/${id}`, { cookie: user })).body;
-      assert.equal(detail.generationStatus, "failed");
-      assert.equal(await counted(user), 1);
-      assert.equal((await me(user)).canCreateCalendar, false);
-
-      // Its own retries still work while the account is blocked, uncharged.
-      assert.equal((await keep(user, id)).status, 202);
-      await waitForGeneration(id);
-      const preview = await api("POST", `/calendars/${id}/preview`, { cookie: user });
-      assert.equal(preview.status, 202, preview.text);
-      await waitForGeneration(id);
-    } finally {
-      setGenerationClient(fakeAi);
-    }
-    assert.equal((await keep(user, id)).status, 202);
-    await waitForGeneration(id);
-    assert.equal(
-      (await api("GET", `/calendars/${id}`, { cookie: user })).body.generationStatus,
-      "complete",
-    );
-    // A repeat request on a finished calendar doesn't charge either.
-    assert.equal((await keep(user, id)).status, 202);
-    await waitForGeneration(id);
-    assert.equal(await counted(user), 1);
-  });
-
-  it("blocks keeping or re-previewing a second draft made before the first was kept", async () => {
-    const user = await signIn("allowance-two-drafts");
-    const first = await previewed(user, 24);
-    const second = await previewed(user, 12);
-    assert.equal((await keep(user, first)).status, 202);
-    await waitForGeneration(first);
-
-    const next = new Date((await me(user)).nextEligibleGenerationAt);
-    assertBlocked(await keep(user, second), next);
-    assertBlocked(await api("POST", `/calendars/${second}/preview`, { cookie: user }), next);
-    assert.equal(await counted(user), 1);
-    // The uncounted draft stays available, its preview untouched.
-    const draft = await api("GET", `/calendars/${second}`, { cookie: user });
-    assert.equal(draft.status, 200);
-    assert.equal(draft.body.generationStatus, "preview_ready");
-  });
-
-  it("allows the next calendar at exactly 25 days, not a millisecond before", async () => {
-    const user = await signIn("allowance-boundary");
-    const t0 = new Date("2027-01-05T09:30:00.000Z");
+  it("unlocks at exactly one calendar month after approval, not a millisecond before, for both lengths", async () => {
+    const user = await signIn("nodraft-boundary");
+    // Approved Jan 31, 2027 (not a leap year): unlocks March 1 at the same time.
+    const t0 = new Date("2027-01-31T21:15:30.000Z");
+    const boundary = new Date("2027-03-01T21:15:30.000Z");
     mock.timers.enable({ apis: ["Date"], now: t0 });
     try {
       const first = await previewed(user, 12);
-      assert.equal((await keep(user, first)).status, 202);
-      await waitForGeneration(first);
-      const boundary = new Date(t0.getTime() + 25 * DAY_MS);
+      mock.timers.setTime(t0.getTime());
+      await approved(user, first);
       assert.equal((await me(user)).nextEligibleGenerationAt, boundary.toISOString());
 
       mock.timers.setTime(boundary.getTime() - 1);
-      assertBlocked(await create(user, 24), boundary);
+      assertBlocked(await start(user, 24), boundary);
       assert.equal((await me(user)).canCreateCalendar, false);
 
       mock.timers.setTime(boundary.getTime());
       assert.equal((await me(user)).canCreateCalendar, true);
       const second = await previewed(user, 24);
-      assert.equal((await keep(user, second)).status, 202);
-      await waitForGeneration(second);
-      assert.equal(await counted(user), 2);
-      // The window rolls from the second calendar.
-      assert.equal(
-        (await me(user)).nextEligibleGenerationAt,
-        new Date(boundary.getTime() + 25 * DAY_MS).toISOString(),
-      );
+      mock.timers.setTime(boundary.getTime());
+      await approved(user, second);
+      // Recalculated from the new approval: March 1 -> April 1.
+      assert.equal((await me(user)).nextEligibleGenerationAt, "2027-04-01T21:15:30.000Z");
+      assert.equal((await usages(user)).length, 2);
     } finally {
       mock.timers.reset();
     }
   });
 
-  it("lets only one of many concurrent requests use the allowance", async () => {
-    const user = await signIn("allowance-concurrent");
-    const drafts = [
-      await previewed(user, 24),
-      await previewed(user, 12),
-      await previewed(user, 24),
-    ];
-    const results = await Promise.all([
-      ...drafts.flatMap((id) => [keep(user, id), keep(user, id)]),
-      create(user, 12),
-      create(user, 24),
-    ]);
-    const keeps = results.slice(0, 6);
-    const kept = new Set(
-      keeps.flatMap((r, i) => (r.status === 202 ? [drafts[Math.floor(i / 2)]] : [])),
-    );
-    assert.equal(kept.size, 1, keeps.map((r) => r.status).join(","));
-    for (const r of keeps) {
-      if (r.status !== 202) assert.equal(r.body.error, "generation_interval");
+  it("crosses the year: approved Dec 20 unlocks Jan 20", async () => {
+    const user = await signIn("nodraft-year");
+    const t0 = new Date("2026-12-20T08:00:00.000Z");
+    mock.timers.enable({ apis: ["Date"], now: t0 });
+    try {
+      await approved(user, await previewed(user, 24));
+      assert.equal((await me(user)).nextEligibleGenerationAt, "2027-01-20T08:00:00.000Z");
+    } finally {
+      mock.timers.reset();
     }
-    for (const id of drafts) await waitForGeneration(id);
-    assert.equal(await counted(user), 1);
-    // Creates that ran after the keep were blocked; any before it made only a draft.
-    for (const r of results.slice(6)) assert.ok([201, 403].includes(r.status), r.text);
-    for (const r of results.slice(6)) if (r.status === 201) await waitForGeneration(r.body.id);
-    assert.equal((await me(user)).canCreateCalendar, false);
   });
 
-  it("keeps each account's allowance separate", async () => {
-    const blocked = await signIn("allowance-isolation-a");
-    const fresh = await signIn("allowance-isolation-b");
-    const id = await previewed(blocked, 24);
-    assert.equal((await keep(blocked, id)).status, 202);
-    await waitForGeneration(id);
-    assert.equal((await me(blocked)).canCreateCalendar, false);
+  it("lets only one of many concurrent approvals use the free calendar", async () => {
+    const user = await signIn("nodraft-concurrent");
+    const previews = [await previewed(user, 24), await previewed(user, 12), await previewed(user, 24)];
+    const results = await Promise.all(previews.flatMap((id) => [approve(id, user), approve(id, user)]));
+    const statuses = results.map((r) => r.status);
+    const winners = new Set(results.flatMap((r, i) => ([200, 201].includes(r.status) ? [previews[Math.floor(i / 2)]] : [])));
+    assert.equal(winners.size, 1, statuses.join(","));
+    assert.equal(statuses.filter((s) => s === 201).length, 1, statuses.join(","));
+    for (const r of results) if (r.status === 403) assert.equal(r.body.error, "free_calendar_pending");
+    for (const id of previews) await waitForGeneration(id);
+    assert.equal((await usages(user)).length, 1);
+    assert.equal((await api("GET", "/calendars", { cookie: user })).body.length, 1);
+  });
 
-    assert.equal((await me(fresh)).canCreateCalendar, true);
-    const theirs = await previewed(fresh, 24);
-    // Another account can't spend, or even see, this calendar.
-    assert.equal((await keep(blocked, theirs)).status, 404);
-    assert.equal((await keep(fresh, id)).status, 404);
-    assert.equal((await keep(fresh, theirs)).status, 202);
-    await waitForGeneration(theirs);
-    assert.equal(await counted(fresh), 1);
-    assert.equal(await counted(blocked), 1);
+  it("keeps each account's previews and allowance separate", async () => {
+    const a = await signIn("nodraft-iso-a");
+    const b = await signIn("nodraft-iso-b");
+    const theirs = await previewed(b, 24);
+    assert.equal((await api("GET", `/previews/${theirs}`, { cookie: a })).status, 404);
+    assert.equal((await approve(theirs, a)).status, 404);
+    assert.equal((await api("POST", `/previews/${theirs}/retry`, { cookie: a })).status, 404);
+    assert.equal((await api("DELETE", `/previews/${theirs}`, { cookie: a })).status, 404);
+    assert.equal((await fetchImage(`/calendars/${theirs}/days/1/image`, a)).status, 404);
+    await approved(b, theirs);
+    assert.equal((await me(a)).canCreateCalendar, true);
+    assert.deepEqual(await usages(a), []);
+    assert.equal((await usages(b)).length, 1);
+  });
+
+  it("classifies older records without rewriting them", async () => {
+    const user = await signIn("nodraft-legacy");
+    await me(user); // creates the account row
+    const insert = async (fields: string, values: string, extra: unknown[] = []) => {
+      const { rows } = await pglite.query<{ id: string }>(
+        `insert into calendars (owner_id, title, goal, type, theme, day_count${fields})
+         values ($1, 'Old', 'Old goal', 'challenge', '{"name":"Pine"}', 12${values}) returning id`,
+        [user, ...extra],
+      );
+      const id = rows[0].id;
+      for (let n = 1; n <= 12; n++) {
+        await pglite.query(
+          "insert into calendar_days (calendar_id, day_number, title, body) values ($1, $2, $3, $4)",
+          [id, n, n === 1 ? "Old Day 1" : null, n === 1 ? "Old body" : null],
+        );
+      }
+      return id;
+    };
+    const event = (id: string, at: string) =>
+      pglite.query("insert into generation_events (user_id, calendar_id, created_at) values ($1, $2, $3)", [user, id, at]);
+    const old = "2026-11-25T10:00:00.000Z";
+
+    // An abandoned old draft (counted at creation by the oldest code): hidden, not charged.
+    const draft = await insert(", generation_status", ", 'preview_ready'");
+    await event(draft, old);
+    // An old failed preview: hidden, not charged.
+    const failedPreview = await insert(", generation_status, generation_error", ", 'failed', 'Day 1 couldn’t be written. Select “Try a different Day 1” for a new preview.'");
+    await event(failedPreview, old);
+    const listed = async () => (await api("GET", "/calendars", { cookie: user })).body.map((c: Json) => c.id).sort();
+    assert.deepEqual(await listed(), []);
+    assert.equal((await me(user)).canCreateCalendar, true, "abandoned old drafts never count");
+
+    // An ambiguous old failure that the old flow counted: a calendar, finishable for free.
+    const ambiguous = await insert(", generation_status, generation_error", ", 'failed', 'Generation stopped unexpectedly. Please try again.'");
+    await event(ambiguous, old);
+    assert.deepEqual(await listed(), [ambiguous]);
+    const fallback = resetFor(new Date(old));
+    const blocked = await me(user);
+    assert.equal(blocked.canCreateCalendar, now() < fallback ? false : true);
+    if (now() < fallback) assert.equal(blocked.nextEligibleGenerationAt, fallback.toISOString());
+    const finish = await api("POST", `/calendars/${ambiguous}/generate`, { cookie: user });
+    assert.equal(finish.status, 202, finish.text);
+    await waitForGeneration(ambiguous);
+    const done = (await api("GET", `/calendars/${ambiguous}`, { cookie: user })).body;
+    assert.equal(done.generationStatus, "complete");
+    assert.equal(done.days[0].title, "Old Day 1", "the written Day 1 is kept");
+    assert.deepEqual(await usages(user), [], "finishing an older calendar charges nothing");
+
+    // An old complete calendar that was published keeps its share link.
+    const published = await insert(", generation_status, status, start_date, share_token, published_at", ", 'complete', 'published', '2026-12-01', 'legacy-share-token', now()");
+    assert.equal((await api("GET", "/shared/legacy-share-token")).status, 200);
+    assert.deepEqual(await listed(), [ambiguous, published].sort());
+    // The older rows are untouched: no approved_at was written.
+    const { rows } = await pglite.query<{ n: number }>("select count(*)::int as n from calendars where owner_id = $1 and approved_at is not null", [user]);
+    assert.equal(rows[0].n, 0);
   });
 });
+
+function now(): Date {
+  return new Date();
+}

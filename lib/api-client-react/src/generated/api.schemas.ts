@@ -10,7 +10,7 @@ export interface HealthStatus {
 }
 
 export interface ErrorResponse {
-  /** Machine-readable code, e.g. unauthorized, not_found, validation_error, calendar_published, incomplete_days, free_calendar_limit, paid_calendar_limit, generation_interval. */
+  /** Machine-readable code, e.g. unauthorized, not_found, validation_error, calendar_published, incomplete_days, generation_interval, free_calendar_pending, preview_approved, preview_changed, preview_not_ready, preview_expired, calendar_approved. */
   error: string;
   message: string;
   nextEligibleAt?: string;
@@ -75,6 +75,7 @@ export const CurrentUserCreateBlockedReason = {
   free_calendar_limit: 'free_calendar_limit',
   paid_calendar_limit: 'paid_calendar_limit',
   generation_interval: 'generation_interval',
+  free_calendar_pending: 'free_calendar_pending',
 } as const;
 
 export interface CurrentUser {
@@ -85,12 +86,12 @@ export interface CurrentUser {
   /** @nullable */
   profileImageUrl: string | null;
   plan: Plan;
-  /** Whether POST /calendars would succeed now. */
+  /** Whether a new calendar can be started (POST /previews) now. */
   canCreateCalendar: boolean;
   /** Why creating is blocked; null when canCreateCalendar is true. */
   createBlockedReason: CurrentUserCreateBlockedReason;
   /**
-     * When the account can create its next free calendar (25 days after the last calendar it created), or null if it can create one now.
+     * When the account's next free calendar unlocks (one calendar month, UTC, after its last free calendar's Day 1 was approved), or null if one is available now or the current one is still being made.
      * @nullable
      */
   nextEligibleGenerationAt: string | null;
@@ -122,7 +123,7 @@ export const CalendarLength = {
 } as const;
 
 /**
- * Server-side AI generation. New calendars are "previewing" (Day 1 only), then "preview_ready" until accepted, then "generating" (remaining days), ending "complete" or "failed".
+ * Server-side AI generation. A preview is "previewing" (Day 1 only), then "preview_ready" (with generationError and no Day 1 if it failed). Approving it makes it a calendar, "generating" (remaining days), ending "complete" or "failed" (finish with POST /calendars/{calendarId}/generate).
  */
 export type GenerationStatus = typeof GenerationStatus[keyof typeof GenerationStatus];
 
@@ -159,6 +160,13 @@ export interface CalendarSummary {
   shareToken: string | null;
   unlockedDays: number;
   createdAt: string;
+  /** Changes whenever Day 1 or the calendar changes; a preview's version. */
+  updatedAt: string;
+  /**
+     * When Day 1 was approved; null for a preview (and older calendars).
+     * @nullable
+     */
+  approvedAt: string | null;
 }
 
 export type CalendarDayContent = { [key: string]: unknown };
@@ -234,6 +242,11 @@ export interface CreateCalendarRequest {
   progressiveDifficulty?: boolean;
   dayCount?: CalendarLength;
   theme: CalendarTheme;
+}
+
+export interface ApprovePreviewRequest {
+  /** The preview's updatedAt as shown to the owner. */
+  previewVersion: string;
 }
 
 export interface UpdateCalendarRequest {
@@ -342,12 +355,12 @@ export type NotFoundResponse = ErrorResponse;
 export type PublishedResponse = ErrorResponse;
 
 /**
- * The account's free allowance (one calendar every 25 days) is used: error generation_interval, with nextEligibleAt for when the account can create its next calendar.
+ * No calendar can be paid for now. generation_interval: the free calendar (one per month, unlocking one calendar month after Day 1 was approved) is used, with nextEligibleAt; free_calendar_pending: the current free calendar is still being made and must be finished first.
  */
 export type AllowanceUsedResponse = ErrorResponse;
 
 /**
- * The calendar can't do this now: it is published, a preview or full generation is running, or it is past the preview stage
+ * Not possible now: the calendar is published, a preview or full generation is running, the preview was already approved or changed, or the preview has expired (410)
  */
 export type ConflictResponse = ErrorResponse;
 

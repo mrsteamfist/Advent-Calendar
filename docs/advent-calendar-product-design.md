@@ -18,18 +18,39 @@ and publishes it, anyone with the share link can view the same fixed calendar.
 - Users sign in to create and manage calendars.
 - The collection distinguishes calendars the user owns from calendars shared
   with them.
-- **Free calendar allowance (owner decision, 2026-12-20):** each signed-in
-  account can create one free calendar every 25 days, whether it chooses 12
-  or 24 days. The 25 days roll from the last calendar the account created.
-  Calendars already made stay available; there is no limit on how many an
+- **No drafts (owner decision, 2026-12-20).** "When someone clicks approve
+  Day 1, that counts as their calendar. It generates the whole thing from
+  there." Before approval there is only a Day 1 preview: free, not saved as
+  a calendar, never listed, never resumable from a list (a refresh of the
+  same browser tab shows it again; it expires a day after its last change).
+  The owner can try a different Day 1 or start over. Approving Day 1, in
+  one step, charges the allowance once, keeps that exact Day 1 and starts
+  writing the rest. After approval there is no restart, reset or new Day 1;
+  if writing fails, "Finish the calendar" only fills what is missing, on the
+  same calendar, without charging again. What the calendar is made from
+  (goal, details, art format, minutes, difficulty) is fixed at approval;
+  the title and theme can still change before sharing.
+- **Free calendar allowance (owner decision, 2026-12-20, replaces "one
+  every 25 days"):** one free calendar per month, 12 or 24 days alike. The
+  next one unlocks one calendar month after the owner approved Day 1: the
+  same date the following month at the same time of day, in UTC. If the
+  following month has no such date, it unlocks on the 1st of the month after
+  that (Jan 31 -> Mar 1; Jan 29 -> Feb 29 in a leap year, else Mar 1;
+  Mar 31 -> May 1). Never a flat 30 or 25 days. It is recalculated from each
+  newly approved free calendar.
+- The free calendar is reserved at approval. Its unlock date is computed from
+  the approval time and stored only when the whole calendar has been
+  written. While it is still being written, or failed and not yet finished,
+  the account can't start another free calendar; it can finish that one.
+  Deleting a calendar never gives the free calendar back or changes the
+  date. (Deleting one that never finished stores its date then, from the
+  same approval time, since it can no longer finish; see "Pending decisions".)
+- Calendars already made stay available; there is no limit on how many an
   account keeps.
-- A calendar is created, and counted, when its owner keeps the Day 1 preview.
-  A preview that fails or is abandoned is never counted, a retry never counts
-  twice, and deleting a calendar does not reset the 25 days.
-- Users are told before they start: "You can create one free calendar every
-  25 days, whether you choose 12 or 24 days." A blocked user sees the date of
-  their next free calendar, in their own locale, and can still open their
-  calendars.
+- Users are told before they start: "One free calendar per month. Your next
+  calendar unlocks one month after you approve Day 1." A blocked user sees
+  when their next calendar unlocks, as a date and time in their own locale
+  and time zone, and can still open their calendars.
 - Paid plans (limits, pricing, billing) are a separate pending decision. No
   upgrade is offered yet. A candidate, **$1 USD/month for one extra calendar
   per paid month** (non-rollover, free calendar used first), is built with
@@ -228,9 +249,17 @@ separate calendar types.
 - How does a visitor save a link to the “Shared with me” collection?
 - How is each viewer's completion progress stored, and does viewing require an
   account to retain progress?
-- ~~Does deleting a free calendar before it is 25 days old leave the account
-  unable to create another until the original 25-day window ends?~~
-  **Decided (2026-12-20):** yes; deleting does not reset the 25 days.
+- ~~Does deleting a free calendar leave the account unable to create another
+  until its period ends?~~ **Decided (2026-12-20):** yes; deleting never gives
+  the free calendar back or changes its unlock date.
+- **Pending (needs owner confirmation):** deleting a free calendar whose
+  writing never finished. Built: its unlock date is stored at deletion, from
+  the same approval time (one month after approval), because it can never
+  finish. The alternative, keeping it pending, would lock the account out of
+  free calendars permanently.
+- **Pending:** a free calendar that keeps failing (for example, the AI refuses
+  a day repeatedly) blocks the next free calendar until it is finished or
+  deleted. No automatic timeout is built.
 - Does deleting a calendar erase its associated viewer progress?
 - What paid plans, calendar limits, and billing provider should be used?
 - Should mini-lessons include verified source links?
@@ -241,8 +270,8 @@ separate calendar types.
 
 - Treat a published calendar as one canonical, immutable content snapshot.
 - **No per-day rewrites (owner decision, 2026-12-19).** Once a day is saved
-  it is never replaced, even in a draft. The only choices are the Day 1
-  preview, "Try a different Day 1" (only before Day 1 is kept), and
+  it is never replaced. The only choices are the Day 1
+  preview, "Try a different Day 1" (only before Day 1 is approved), and
   recovering missing text or pictures ("Finish the calendar"), which only
   fills what is empty. There is no "extra guidance" field.
 - Treat share-link access and account-owned calendar management as different
@@ -252,10 +281,34 @@ separate calendar types.
 - Keep unresolved decisions in this document updated as the product flow is
   refined.
 - Enforce product rules on the server, not only in the UI. These include
-  publish immutability, plan limits, the 25-day interval and day
-  availability. The share endpoint must not send content for locked days.
-- Record the 25-day generation timer separately from the calendar, so that
-  deleting a calendar does not silently reset it.
+  publish immutability, approval (no drafts, no restarts), the free monthly
+  allowance and day availability. The share endpoint must not send content
+  for locked days.
+- Record free calendar use (approval time, unlock date) separately from the
+  calendar (`free_calendar_usages`), so that deleting a calendar never
+  resets it. Paid extra calendars ($1/month, billing-stripe.md) are tracked
+  apart and never change the free unlock date.
+
+### Older records (before 2026-12-20)
+
+Nothing is deleted or rewritten. Calendars made before approval existed have
+no approval time and are classified when read (`lib/committed.ts`):
+
+- Published, or written in full or in progress: a calendar, as before; share
+  links keep working.
+- Left at the Day 1 preview (never kept): an abandoned preview. Hidden, never
+  charged, and it no longer counts toward the free limit even if the old code
+  recorded it when the draft was created.
+- Failed: a calendar if any day after Day 1 was written. Otherwise, if its
+  message is the old preview-failure message, an abandoned preview. Otherwise
+  it is **ambiguous** (it could be a failed preview or a run where every
+  later day failed): it is treated as a calendar only if the old code counted
+  it (a `generation_events` row or a spent paid calendar), else as an
+  abandoned preview. Treated as a calendar, it can be finished for free.
+- Accounts with no new free-calendar record fall back to their latest counted
+  older calendar: its counted time (when the draft was made before
+  2026-12-20 morning, when Day 1 was kept after) is read as its approval
+  time, under the monthly rule. Nothing is written for them.
 - See [implementation-plan.md](./implementation-plan.md) for the Replit
   database setup, proposed schema, API surface and build phases.
 

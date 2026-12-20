@@ -14,6 +14,10 @@ tags:
     description: The signed-in user
   - name: calendars
     description: Owner-only calendar management (authentication required)
+  - name: previews
+    description: >
+      Uncommitted Day 1 previews (authentication required). A calendar only
+      becomes the owner's when they approve its Day 1.
   - name: shared
     description: Public, read-only access by share link
 paths:
@@ -62,37 +66,6 @@ paths:
                   $ref: "#/components/schemas/CalendarSummary"
         "401":
           $ref: "#/components/responses/Unauthorized"
-    post:
-      operationId: createCalendar
-      tags: [calendars]
-      summary: Create a draft calendar
-      description: >
-        Free accounts can create one calendar every 25 days, whether it has 12
-        or 24 days, counted from the last calendar they created (kept, see
-        POST /calendars/{calendarId}/generate). Making this draft and its Day 1
-        preview doesn't count; a blocked account gets 403 generation_interval
-        with nextEligibleAt. Calendars already made stay available.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateCalendarRequest"
-      responses:
-        "201":
-          description: Draft created
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CalendarDetail"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/AllowanceUsed"
-        "422":
-          $ref: "#/components/responses/ContentBlocked"
 
   /calendars/{calendarId}:
     parameters:
@@ -115,7 +88,11 @@ paths:
     patch:
       operationId: updateCalendar
       tags: [calendars]
-      summary: Edit a draft calendar
+      summary: Rename an unpublished calendar, change its theme, or fill empty days
+      description: >
+        Only title, theme and empty days. What the calendar was made from
+        (goal, details, art format, minutes, difficulty) is fixed once Day 1
+        is approved: changing it is refused with 409 calendar_approved.
       requestBody:
         required: true
         content:
@@ -151,23 +128,91 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
-  /calendars/{calendarId}/preview:
-    parameters:
-      - $ref: "#/components/parameters/CalendarId"
+  /previews:
     post:
-      operationId: previewCalendar
-      tags: [calendars]
-      summary: Write a new Day 1 preview (text and image) in the background
+      operationId: createPreview
+      tags: [previews]
+      summary: Start a Day 1 preview (not a calendar yet)
       description: >
-        Clears Day 1 and generates a fresh preview. Only while the calendar is
-        still at the preview stage (no day other than Day 1 has content). New
-        calendars start their first preview automatically. Poll
-        GET /calendars/{calendarId} until generationStatus is no longer
-        "previewing". For a calendar that isn't counted yet, refused with 403
-        generation_interval while the account's free allowance is used.
+        Writes Day 1 (text and picture) in the background on an uncommitted
+        preview. Nothing is charged and nothing is saved as a calendar until
+        POST /previews/{previewId}/approve. A preview is never listed; it can
+        be opened and approved for 24 hours after its last change. Refused
+        with 403 when approving couldn't be paid for: generation_interval
+        (with nextEligibleAt) or free_calendar_pending.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCalendarRequest"
+      responses:
+        "201":
+          description: Preview started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AllowanceUsed"
+        "422":
+          $ref: "#/components/responses/ContentBlocked"
+
+  /previews/{previewId}:
+    parameters:
+      - $ref: "#/components/parameters/PreviewId"
+    get:
+      operationId: getPreview
+      tags: [previews]
+      summary: A Day 1 preview that hasn't been approved
+      description: >
+        404 if it doesn't exist, isn't yours or has expired; 409
+        preview_approved if it was approved (open it as
+        GET /calendars/{previewId}).
+      responses:
+        "200":
+          description: Preview
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      operationId: discardPreview
+      tags: [previews]
+      summary: Throw away a Day 1 preview
+      responses:
+        "204":
+          description: Discarded
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /previews/{previewId}/retry:
+    parameters:
+      - $ref: "#/components/parameters/PreviewId"
+    post:
+      operationId: retryPreview
+      tags: [previews]
+      summary: Write a different Day 1 for a preview that isn't approved
+      description: >
+        Only before approval. Refused with 403 like POST /previews, and 409
+        while Day 1 is still being written or once approved.
       responses:
         "202":
-          description: Preview running
+          description: New Day 1 being written
           content:
             application/json:
               schema:
@@ -181,21 +226,66 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /previews/{previewId}/approve:
+    parameters:
+      - $ref: "#/components/parameters/PreviewId"
+    post:
+      operationId: approvePreview
+      tags: [previews]
+      summary: Approve Day 1, making the calendar yours and writing the rest
+      description: >
+        In one transaction under the account's lock: charges the free
+        calendar (or, with billing on, one paid extra calendar) exactly once,
+        keeps this exact Day 1 (previewVersion must match the preview's
+        updatedAt, else 409 preview_changed) and queues the remaining days.
+        The calendar keeps the preview's id. Approving again returns the same
+        calendar without charging. After approval Day 1 can't be replaced and
+        the calendar can't be restarted. 403 if nothing can pay for it, 409
+        while Day 1 is being written or has none, 410 preview_expired.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovePreviewRequest"
+      responses:
+        "201":
+          description: Approved; the rest of the calendar is being written
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarDetail"
+        "200":
+          description: Already approved (no new charge)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalendarDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AllowanceUsed"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Conflict"
+
   /calendars/{calendarId}/generate:
     parameters:
       - $ref: "#/components/parameters/CalendarId"
     post:
       operationId: generateCalendar
       tags: [calendars]
-      summary: Generate every empty day in the background with AI and safety moderation
+      summary: Finish an approved calendar's unfinished days in the background
       description: >
-        Accepts the Day 1 preview and generates all remaining empty days (also
-        retries after a failed run). Poll GET /calendars/{calendarId} until
-        generationStatus is no longer "generating". Refused while a preview
-        is being written. Keeping the preview is what counts a free calendar,
-        once per calendar: retries and repeat requests never count again. If
-        the calendar isn't counted yet and the account's free allowance is
-        used, refused with 403 generation_interval.
+        Recovery only: writes days that are still empty (and, for Art and
+        Build, missing pictures) on the same approved calendar, after a failed
+        or interrupted run. Never charges, never replaces a written day or
+        picture, never restarts the calendar. Poll GET /calendars/{calendarId}
+        until generationStatus is no longer "generating". Approving Day 1 is
+        POST /previews/{previewId}/approve.
       responses:
         "202":
           description: Generation running
@@ -310,6 +400,13 @@ paths:
 
 components:
   parameters:
+    PreviewId:
+      name: previewId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     CalendarId:
       name: calendarId
       in: path
@@ -353,17 +450,20 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
     AllowanceUsed:
       description: >
-        The account's free allowance (one calendar every 25 days) is used:
-        error generation_interval, with nextEligibleAt for when the account
-        can create its next calendar.
+        No calendar can be paid for now. generation_interval: the free
+        calendar (one per month, unlocking one calendar month after Day 1
+        was approved) is used, with nextEligibleAt; free_calendar_pending:
+        the current free calendar is still being made and must be finished
+        first.
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Conflict:
       description: >
-        The calendar can't do this now: it is published, a preview or full
-        generation is running, or it is past the preview stage
+        Not possible now: the calendar is published, a preview or full
+        generation is running, the preview was already approved or changed,
+        or the preview has expired (410)
       content:
         application/json:
           schema:
@@ -397,8 +497,10 @@ components:
           type: string
           description: >
             Machine-readable code, e.g. unauthorized, not_found,
-            validation_error, calendar_published, incomplete_days, free_calendar_limit,
-            paid_calendar_limit, generation_interval.
+            validation_error, calendar_published, incomplete_days,
+            generation_interval, free_calendar_pending, preview_approved,
+            preview_changed, preview_not_ready, preview_expired,
+            calendar_approved.
         message:
           type: string
         nextEligibleAt:
@@ -452,17 +554,18 @@ components:
           $ref: "#/components/schemas/Plan"
         canCreateCalendar:
           type: boolean
-          description: Whether POST /calendars would succeed now.
+          description: Whether a new calendar can be started (POST /previews) now.
         createBlockedReason:
           description: Why creating is blocked; null when canCreateCalendar is true.
           oneOf:
             - type: string
-              enum: [free_calendar_limit, paid_calendar_limit, generation_interval]
+              enum: [free_calendar_limit, paid_calendar_limit, generation_interval, free_calendar_pending]
             - type: "null"
         nextEligibleGenerationAt:
           description: >
-            When the account can create its next free calendar (25 days after
-            the last calendar it created), or null if it can create one now.
+            When the account's next free calendar unlocks (one calendar month,
+            UTC, after its last free calendar's Day 1 was approved), or null
+            if one is available now or the current one is still being made.
           type: [string, "null"]
           format: date-time
       required: [id, displayName, email, profileImageUrl, plan, canCreateCalendar, createBlockedReason, nextEligibleGenerationAt]
@@ -496,9 +599,11 @@ components:
       type: string
       enum: [previewing, preview_ready, generating, complete, failed]
       description: >
-        Server-side AI generation. New calendars are "previewing" (Day 1 only),
-        then "preview_ready" until accepted, then "generating" (remaining days),
-        ending "complete" or "failed".
+        Server-side AI generation. A preview is "previewing" (Day 1 only), then
+        "preview_ready" (with generationError and no Day 1 if it failed).
+        Approving it makes it a calendar, "generating" (remaining days),
+        ending "complete" or "failed" (finish with
+        POST /calendars/{calendarId}/generate).
 
     CalendarSummary:
       type: object
@@ -537,8 +642,16 @@ components:
         createdAt:
           type: string
           format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+          description: Changes whenever Day 1 or the calendar changes; a preview's version.
+        approvedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When Day 1 was approved; null for a preview (and older calendars).
       required:
-        [id, title, goal, type, status, dayCount, generationStatus, generationError, theme, startDate, timeZone, shareToken, unlockedDays, createdAt]
+        [id, title, goal, type, status, dayCount, generationStatus, generationError, theme, startDate, timeZone, shareToken, unlockedDays, createdAt, updatedAt, approvedAt]
 
     CalendarDay:
       type: object
@@ -630,6 +743,14 @@ components:
           $ref: "#/components/schemas/CalendarTheme"
       required: [title, goal, type, theme]
 
+    ApprovePreviewRequest:
+      type: object
+      properties:
+        previewVersion:
+          type: string
+          format: date-time
+          description: The preview's updatedAt as shown to the owner.
+      required: [previewVersion]
     UpdateCalendarRequest:
       type: object
       properties:

@@ -20,7 +20,8 @@ const AD_SLOT_MODE = adSlotMode(import.meta.env.VITE_ADSENSE_SLOT);
 const LIVE_AD = liveAdConfig(import.meta.env);
 import { sponsorDisplay, type SponsorData } from '@/lib/sponsor';
 import { calendarProgress, dayView, needsEveryPicture, type DayInput, type DayView } from '@/lib/dayView';
-import { allowanceBlockedMessage, allowanceErrorMessage, FREE_CALENDAR_COUNTED, FREE_CALENDAR_RULE } from '@/lib/freeAllowance';
+import { allowanceErrorMessage, createBlockedText, FREE_CALENDAR_COUNTED, FREE_CALENDAR_RULE } from '@/lib/freeAllowance';
+import { clearPreviewSession, loadPreviewSession, savePreviewSession } from '@/lib/previewSession';
 import './app.css';
 import {
   ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, CircleHelp, Clock3,
@@ -30,10 +31,14 @@ import {
   getGetCalendarQueryKey,
   getGetMeQueryKey,
   getListCalendarsQueryKey,
-  useCreateCalendar,
+  useApprovePreview,
+  useCreatePreview,
+  useDiscardPreview,
+  useRetryPreview,
+  getGetPreviewQueryKey,
+  useGetPreview,
   useDeleteCalendar,
   useGenerateCalendar,
-  usePreviewCalendar,
   useGetCalendar,
   useGetMe,
   useGetSharedCalendar,
@@ -189,33 +194,10 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-/** Why the account can't create a calendar now, with the next date if known. */
-function createBlockedText(account: { createBlockedReason: string | null; nextEligibleGenerationAt: string | null }): string {
-  if (account.createBlockedReason === 'generation_interval' && account.nextEligibleGenerationAt) {
-    return allowanceBlockedMessage(account.nextEligibleGenerationAt);
-  }
-  return 'You can’t create another calendar right now. Your existing calendars are still available.';
-}
-
 function hasDayContent(day: ApiCalendarDetail['days'][number]): boolean {
   return Boolean(day.title?.trim() || day.body?.trim() || day.imageKey || Object.keys(day.content ?? {}).length);
 }
 
-/** Still at the preview stage: nothing but Day 1 has been written. */
-/**
- * The Day 1 preview is showing: being written, ready to keep or replace, or
- * failed before Day 1 was saved. Mirrors the server's canReplaceDay1, so
- * once Day 1 is kept the calendar never goes back to the preview.
- */
-function inPreviewStage(calendar: ApiCalendarDetail): boolean {
-  if (calendar.status !== 'draft') return false;
-  if (!calendar.days.every((day) => day.dayNumber === 1 || !hasDayContent(day))) return false;
-  if (calendar.generationStatus === 'previewing' || calendar.generationStatus === 'preview_ready') return true;
-  const day1 = calendar.days.find((day) => day.dayNumber === 1);
-  return calendar.generationStatus === 'failed' && !(day1 && hasDayContent(day1));
-}
-
-/** Image URLs carry the image key so a new image is never served from cache. */
 function ownerDayImageUrl(calendarId: string, dayNumber: number, imageKey: string): string {
   return `/api/calendars/${calendarId}/days/${dayNumber}/image?v=${encodeURIComponent(imageKey)}`;
 }
@@ -437,11 +419,11 @@ function Dashboard() {
       <div className="section-head"><div><p className="eyebrow">Made by you</p><h2 id="owned-heading">Your calendars</h2></div><span className="count-pill">{calendarList.length} {calendarList.length === 1 ? 'calendar' : 'calendars'}</span></div>
       {calendarList.length > 0 ? <div className="calendar-list">{calendarList.map((calendar: CalendarSummary) => <div className="calendar-list-item" key={calendar.id}>
         <Link href={`/calendar/${calendar.id}`} className="owned-card" data-testid={`card-calendar-${calendar.id}`}>
-          <div className="owned-visual"><div className="owned-paper"><em>{calendar.status === 'published' ? 'SHARED CALENDAR' : 'CALENDAR DRAFT'}</em><strong>{calendar.title}</strong><span>{calendar.dayCount} little steps</span></div><span className="yours">{calendar.status.toUpperCase()}</span></div>
+          <div className="owned-visual"><div className="owned-paper"><em>{calendar.status === 'published' ? 'SHARED CALENDAR' : 'YOUR CALENDAR'}</em><strong>{calendar.title}</strong><span>{calendar.dayCount} little steps</span></div><span className="yours">{calendar.status === 'published' ? 'SHARED' : 'NOT SHARED YET'}</span></div>
           <div className="owned-info">
             <span className="tagline">{calendarTypeLabel(calendar.type)} · {calendar.theme.name}</span><h3>{calendar.title}</h3>
             <p>{calendar.goal}</p>
-            <div className="owned-meta"><span><BookOpen size={14} /> {calendar.dayCount} days</span><span><Clock3 size={14} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : calendar.generationStatus === 'generating' ? 'Writing days…' : calendar.generationStatus === 'previewing' ? 'Making preview…' : calendar.generationStatus === 'preview_ready' ? 'Preview ready' : 'Draft'}</span><span>{calendar.status === 'published' ? 'Published' : 'Not published'}</span></div>
+            <div className="owned-meta"><span><BookOpen size={14} /> {calendar.dayCount} days</span><span><Clock3 size={14} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : calendar.generationStatus === 'generating' ? 'Writing days…' : calendar.generationStatus === 'failed' ? 'Needs finishing' : 'Ready to share'}</span><span>{calendar.status === 'published' ? 'Published' : 'Not published'}</span></div>
           </div>
         </Link>
         {calendar.shareToken && <div className="calendar-share-actions"><CopyShareLinkButton shareToken={calendar.shareToken} label="Copy share link" /><a className="text-link calendar-share-link" href={`/share/${calendar.shareToken}`} data-testid={`link-share-${calendar.id}`}>Open public page <ArrowRight size={14} /></a></div>}
@@ -461,7 +443,7 @@ function DayTile({ day, onOpen }: { day: TutorialDay; onOpen: () => void }) {
   const isAvailable = day.state === 'available';
   const isEmpty = day.state === 'empty';
   const isDisabled = day.state === 'locked';
-  return <button type="button" className={`day-tile ${isComplete ? 'complete' : isAvailable ? 'available' : isEmpty ? 'empty' : ''}`} disabled={isDisabled} onClick={onOpen} aria-label={`Day ${day.dayNumber}, ${day.state}`} title={isDisabled ? 'This day is not available yet' : isEmpty ? 'Open this empty draft day' : day.title} data-testid={`button-day-${day.dayNumber}`}>
+  return <button type="button" className={`day-tile ${isComplete ? 'complete' : isAvailable ? 'available' : isEmpty ? 'empty' : ''}`} disabled={isDisabled} onClick={onOpen} aria-label={`Day ${day.dayNumber}, ${day.state}`} title={isDisabled ? 'This day is not available yet' : isEmpty ? 'This day isn’t written yet' : day.title} data-testid={`button-day-${day.dayNumber}`}>
     <span className="day-num">{String(day.dayNumber).padStart(2, '0')}{isComplete ? <Check size={15} /> : isAvailable ? <Sparkles size={14} /> : isEmpty ? <CircleHelp size={12} /> : <LockKeyhole size={12} />}</span>
     <span className="day-status">{isComplete ? 'Opened' : isAvailable ? 'Open today' : isEmpty ? 'Empty · open' : 'Soon'}</span>
   </button>;
@@ -678,34 +660,41 @@ function PublishPanel({ calendar }: { calendar: ApiCalendarDetail }) {
 }
 
 /** Day 1 preview: shown while it is written, then accepted or retried. */
-function PreviewPanel({ calendar, onAccept, onRetry, busy }: {
+/**
+ * The create page's Day 1 preview. Nothing is saved as a calendar until the
+ * owner approves Day 1; then it is theirs, the rest is written to match, and
+ * it can't be restarted (the API enforces this).
+ */
+function PreviewPanel({ calendar, onApprove, onRetry, onStartOver, busy }: {
   calendar: ApiCalendarDetail;
-  onAccept: () => void;
+  onApprove: () => void;
   onRetry: () => void;
+  onStartOver: () => void;
   busy: boolean;
 }) {
   const day1 = calendar.days.find((day) => day.dayNumber === 1);
   const ready = calendar.generationStatus === 'preview_ready' && day1 && hasDayContent(day1);
   const rest = calendar.dayCount - 1;
+  const startOver = <button type="button" className="btn soft" onClick={onStartOver} disabled={busy} data-testid="button-start-over">Start over</button>;
   if (calendar.generationStatus === 'previewing') {
     return <section className="preview-stage" role="status" aria-live="polite" data-testid="status-preview-writing">
       <p className="eyebrow">Your Day 1 preview</p>
-      <p className="generation-progress-text"><WandSparkles size={14} aria-hidden="true" /> We’re getting Day 1 ready. You can leave this page and come back to your preview.</p>
+      <p className="generation-progress-text"><WandSparkles size={14} aria-hidden="true" /> We’re getting Day 1 ready. This preview isn’t saved as a calendar until you approve it.</p>
     </section>;
   }
   if (!ready || !day1) {
     return <section className="preview-stage" data-testid="panel-preview-failed">
       <p className="eyebrow">Your Day 1 preview</p>
       <div className="form-error" role="alert">{calendar.generationError ?? 'Day 1 couldn’t be made this time.'}</div>
-      <div className="preview-actions"><button type="button" className="btn" onClick={onRetry} disabled={busy} data-testid="button-retry-preview"><WandSparkles size={15} aria-hidden="true" /> Try a different Day 1</button></div>
+      <div className="preview-actions"><button type="button" className="btn" onClick={onRetry} disabled={busy} data-testid="button-retry-preview"><WandSparkles size={15} aria-hidden="true" /> Try a different Day 1</button>{startOver}</div>
     </section>;
   }
   const view = dayView(toDayInput(calendar, day1));
   return <section className="preview-stage" aria-labelledby="preview-heading" data-testid="panel-preview-ready">
     <p className="eyebrow">Your Day 1 preview</p>
     <h2 id="preview-heading" className="preview-stage-title">Do you like this Day 1?</h2>
-    <p className="body-copy">Keep it, and it stays as Day 1 while the other {rest} days are written to match. Or try a different Day 1.</p>
-    <p className="small-muted" style={{ textAlign: 'left' }} data-testid="note-preview-allowance">Keeping Day 1 is when a calendar counts as your free calendar. {FREE_CALENDAR_RULE}</p>
+    <p className="body-copy">Approve it and this becomes your calendar: Day 1 stays exactly as shown and the other {rest} days are written to match. After that it can’t be restarted. Or try a different Day 1.</p>
+    <p className="small-muted" style={{ textAlign: 'left' }} data-testid="note-preview-allowance">{FREE_CALENDAR_RULE}</p>
     <div className="preview-paper">
       <div className="preview-paper-top"><span>YOUR DAY ONE</span><span>01 / {String(calendar.dayCount).padStart(2, '0')}</span></div>
       <div className="preview-copy">
@@ -715,8 +704,9 @@ function PreviewPanel({ calendar, onAccept, onRetry, busy }: {
     </div>
     {calendar.generationError && <p className="small-muted" style={{ textAlign: 'left' }} data-testid="note-preview">{calendar.generationError}</p>}
     <div className="preview-actions">
-      <button type="button" className="btn" onClick={onAccept} disabled={busy} data-testid="button-generate-rest"><Sparkles size={15} aria-hidden="true" /> Keep Day 1 &amp; make the rest</button>
+      <button type="button" className="btn" onClick={onApprove} disabled={busy} data-testid="button-approve-day1"><Sparkles size={15} aria-hidden="true" /> Approve Day 1 &amp; make my calendar</button>
       <button type="button" className="btn soft" onClick={onRetry} disabled={busy} data-testid="button-retry-preview"><WandSparkles size={15} aria-hidden="true" /> Try a different Day 1</button>
+      {startOver}
     </div>
   </section>;
 }
@@ -756,27 +746,12 @@ function CalendarPage() {
     }
   }, [generationStatus, queryClient]);
 
-  const previewCalendar = usePreviewCalendar();
-
-  /** Accept the preview (or retry a failed run): the server writes every empty day. */
+  /** Finish an approved calendar's unfinished days (never a restart). */
   const generateRemaining = (calendar: ApiCalendarDetail) => {
     setRetryError('');
     generateCalendar.mutate({ calendarId: calendar.id }, {
-      onSuccess: (updated) => {
-        queryClient.setQueryData(getGetCalendarQueryKey(calendar.id), updated);
-        // Keeping a preview can use the free allowance.
-        void queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() });
-      },
-      onError: (error) => setRetryError(getErrorMessage(error, 'Generation could not be started. Try again.')),
-    });
-  };
-
-  /** Throw away the Day 1 preview and write a new one. */
-  const retryPreview = (calendar: ApiCalendarDetail) => {
-    setRetryError('');
-    previewCalendar.mutate({ calendarId: calendar.id }, {
       onSuccess: (updated) => queryClient.setQueryData(getGetCalendarQueryKey(calendar.id), updated),
-      onError: (error) => setRetryError(getErrorMessage(error, 'A new preview could not be started. Try again.')),
+      onError: (error) => setRetryError(getErrorMessage(error, 'Generation could not be started. Try again.')),
     });
   };
 
@@ -794,7 +769,6 @@ function CalendarPage() {
   const remaining = progress.daysLeft;
   const pictured = needsEveryPicture(calendar.type);
   const generating = calendar.status === 'draft' && calendar.generationStatus === 'generating';
-  const previewStage = inPreviewStage(calendar);
   const tileDays: TutorialDay[] = Array.from({ length: dayCount }, (_, index) => {
     const dayNumber = index + 1;
     const day = calendar.days.find((candidate) => candidate.dayNumber === dayNumber);
@@ -835,7 +809,7 @@ function CalendarPage() {
         <p className="small-muted" style={{ textAlign: 'left' }}>Theme: {calendar.theme.name} · {contentDays} of {dayCount} days written</p>
       </div>
       <div className="calendar-header-actions">
-        {calendar.status === 'draft' && !progress.ready && !generating && !previewStage
+        {calendar.status === 'draft' && !progress.ready && !generating
           && <button type="button" className="btn" onClick={() => generateRemaining(calendar)} disabled={generateCalendar.isPending} data-testid="button-generate-remaining">
               <WandSparkles size={15} aria-hidden="true" /> {remaining === dayCount
                 ? `Write all ${dayCount} days`
@@ -856,23 +830,17 @@ function CalendarPage() {
       <p className="small-muted" style={{ textAlign: 'left' }}>{pictured ? 'Pictures follow the writing, a couple at a time. ' : ''}Finished days open as they arrive. You can leave this page and come back; we’ll keep going.</p>
     </div>}
     {deleteError && <div className="form-error" role="alert">{deleteError}</div>}
-    {!previewStage && calendar.status === 'draft' && calendar.generationStatus === 'failed' && calendar.generationError && <div className="form-error" role="alert" data-testid="alert-generate-error">{calendar.generationError}</div>}
+    {calendar.status === 'draft' && calendar.generationStatus === 'failed' && calendar.generationError && <div className="form-error" role="alert" data-testid="alert-generate-error">{calendar.generationError}</div>}
     {retryError && <div className="form-error" role="alert">{retryError}</div>}
     {calendar.status === 'published' && calendar.shareToken && <SharePanel title={calendar.title} shareToken={calendar.shareToken} />}
     {calendar.status === 'draft' && progress.ready && <PublishPanel calendar={calendar} />}
-    {calendar.status === 'draft' && !previewStage && !generating && remaining === 0 && progress.picturesLeft > 0 && <p className="day-image-note" role="note" data-testid="note-pictures-needed">Every day needs its picture before you can publish. {progress.picturesLeft} {progress.picturesLeft === 1 ? 'is' : 'are'} still missing.</p>}
-    {previewStage && <PreviewPanel
-      calendar={calendar}
-      onAccept={() => generateRemaining(calendar)}
-      onRetry={() => retryPreview(calendar)}
-      busy={generateCalendar.isPending || previewCalendar.isPending}
-    />}
-    {!previewStage && <section className="calendar-board" aria-label={`${dayCount}-day calendar`}>
-        <div className="board-head"><div><span className="board-kicker">Your calendar</span><strong>One small step at a time</strong></div><span className="opened-pill"><Clock3 size={13} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : 'Draft'}</span></div>
+    {calendar.status === 'draft' && !generating && remaining === 0 && progress.picturesLeft > 0 && <p className="day-image-note" role="note" data-testid="note-pictures-needed">Every day needs its picture before you can publish. {progress.picturesLeft} {progress.picturesLeft === 1 ? 'is' : 'are'} still missing.</p>}
+    {<section className="calendar-board" aria-label={`${dayCount}-day calendar`}>
+        <div className="board-head"><div><span className="board-kicker">Your calendar</span><strong>One small step at a time</strong></div><span className="opened-pill"><Clock3 size={13} /> {calendar.status === 'published' ? `${calendar.unlockedDays} open` : 'Not shared yet'}</span></div>
         <div className={`days-grid count-${calendar.dayCount}`}>{tileDays.map((day) => <DayTile key={day.dayNumber} day={day} onOpen={() => {
           if (day.state !== 'locked') setLocation(`/calendar/${calendar.id}/day/${day.dayNumber}`);
         }} />)}</div>
-        <div className="board-foot"><span>{calendar.status === 'published' ? `Day 1: ${calendar.startDate ?? 'not set'}` : 'Draft content is visible only to you.'}</span><strong>{calendar.timeZone}</strong></div>
+        <div className="board-foot"><span>{calendar.status === 'published' ? `Day 1: ${calendar.startDate ?? 'not set'}` : 'Only you can see it until you share it.'}</span><strong>{calendar.timeZone}</strong></div>
       </section>}
   </main></Shell>;
 }
@@ -1025,8 +993,76 @@ function Generator() {
   const [, setLocation] = useLocation();
   const account = useGetMe({ query: { retry: false } });
   const queryClient = useQueryClient();
-  const createCalendar = useCreateCalendar();
+  const createPreview = useCreatePreview();
+  const approvePreview = useApprovePreview();
+  const retryPreview = useRetryPreview();
+  const discardPreview = useDiscardPreview();
   const [submitError, setSubmitError] = useState('');
+  // This tab's uncommitted Day 1 preview, if one is showing (lib/previewSession.ts).
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const userId = account.data?.id;
+  useEffect(() => {
+    // After a refresh, show the same preview again (this tab only).
+    if (userId && !previewId) setPreviewId(loadPreviewSession(userId));
+  }, [userId, previewId]);
+  const preview = useGetPreview(previewId ?? '', {
+    query: {
+      enabled: Boolean(previewId),
+      retry: false,
+      refetchInterval: (query) => (query.state.data?.generationStatus === 'previewing' ? GENERATION_POLL_MS : false),
+    },
+  });
+  const previewError = preview.isError ? preview.error : null;
+  useEffect(() => {
+    if (!previewError || !previewId) return;
+    const code = (previewError as { data?: { error?: unknown } }).data?.error;
+    clearPreviewSession();
+    if (code === 'preview_approved') {
+      // Approved in another tab or before a refresh: it's a calendar now.
+      setLocation(`/calendar/${previewId}`);
+    } else {
+      setPreviewId(null);
+      setSubmitError('That preview has expired. Start a new one; nothing was charged.');
+    }
+  }, [previewError, previewId, setLocation]);
+  const leavePreview = () => {
+    clearPreviewSession();
+    setPreviewId(null);
+  };
+  const approve = () => {
+    const current = preview.data;
+    if (!current) return;
+    setSubmitError('');
+    approvePreview.mutate({ previewId: current.id, data: { previewVersion: current.updatedAt } }, {
+      onSuccess: async (calendar) => {
+        clearPreviewSession();
+        queryClient.setQueryData(getGetCalendarQueryKey(calendar.id), calendar);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() }),
+        ]);
+        setLocation(`/calendar/${calendar.id}`);
+      },
+      onError: (error) => {
+        void preview.refetch();
+        setSubmitError(getErrorMessage(error, 'Day 1 could not be approved. Try again.'));
+      },
+    });
+  };
+  const retry = () => {
+    if (!previewId) return;
+    setSubmitError('');
+    retryPreview.mutate({ previewId }, {
+      onSuccess: (updated) => queryClient.setQueryData(getGetPreviewQueryKey(previewId), updated),
+      onError: (error) => setSubmitError(getErrorMessage(error, 'A different Day 1 could not be started. Try again.')),
+    });
+  };
+  const startOver = () => {
+    if (!previewId) return;
+    setSubmitError('');
+    // Throwing a preview away never charges anything; ignore a failed discard.
+    discardPreview.mutate({ previewId }, { onSettled: leavePreview });
+  };
   const [draft, setDraft] = useState<CalendarDraft>({
     title: 'A little winter ritual', goal: 'Make winter days feel a little cozier', type: 'Recipe', typeDetail: typeConfig.Recipe.detail,
     artMode: 'coloring', progressiveDifficulty: false, theme: themeChoices[0], dayCount: 24,
@@ -1042,7 +1078,7 @@ function Generator() {
       return;
     }
     try {
-      const calendar = await createCalendar.mutateAsync({
+      const started = await createPreview.mutateAsync({
         data: {
           title: draft.title.trim(),
           goal: draft.goal.trim(),
@@ -1054,22 +1090,30 @@ function Generator() {
           theme: { name: draft.theme },
         },
       });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: getListCalendarsQueryKey() }),
-        queryClient.invalidateQueries({ queryKey: getGetMeQueryKey() }),
-      ]);
-      setLocation(`/calendar/${calendar.id}`);
+      if (account.data) savePreviewSession({ userId: account.data.id, previewId: started.id });
+      queryClient.setQueryData(getGetPreviewQueryKey(started.id), started);
+      setPreviewId(started.id);
     } catch (error) {
-      setSubmitError(getErrorMessage(error, 'The calendar could not be saved. Try again.'));
+      setSubmitError(getErrorMessage(error, 'Your Day 1 preview could not be started. Try again.'));
     }
   };
 
   if (account.isLoading) return <div className="daybyday"><Header /><LoadingPage /></div>;
   if (account.isError && getErrorStatus(account.error) === 401) return <div className="daybyday"><Header /><SignInRequired returnTo="/create" /></div>;
   if (!account.data) return <div className="daybyday"><Header /><SignInRequired returnTo="/create" /></div>;
+  if (previewId) {
+    const busy = approvePreview.isPending || retryPreview.isPending || discardPreview.isPending;
+    return <Shell active="create" user={account.data}><main className="page">
+      {preview.data
+        ? <PreviewPanel calendar={preview.data} onApprove={approve} onRetry={retry} onStartOver={startOver} busy={busy} />
+        : <LoadingPage message="Opening your Day 1 preview…" />}
+      {approvePreview.isPending && <p className="small-muted" role="status" style={{ textAlign: 'left' }}>Approving Day 1…</p>}
+      {submitError && <div className="form-error" role="alert" data-testid="alert-preview-error">{submitError}</div>}
+    </main></Shell>;
+  }
   return <Shell active="create" user={account.data}><main className="page">
-    <div className="generator-intro"><div><p className="eyebrow">A small ritual, made for you</p><h1 className="display">Make room for a little wonder.</h1><p className="body-copy">Describe your calendar and preview Day 1, picture included. Keep it and the rest of your days are written to match, or try a different Day 1.</p>
-      <p className="body-copy" data-testid="note-free-allowance"><strong>{FREE_CALENDAR_RULE}</strong> {FREE_CALENDAR_COUNTED}</p></div><span className="demo-note"><ShieldCheck size={13} /> SAVED TO YOUR ACCOUNT</span></div>
+    <div className="generator-intro"><div><p className="eyebrow">A small ritual, made for you</p><h1 className="display">Make room for a little wonder.</h1><p className="body-copy">Describe your calendar and preview Day 1, picture included. Approve it and it becomes your calendar, with the rest of your days written to match; or try a different Day 1.</p>
+      <p className="body-copy" data-testid="note-free-allowance"><strong>{FREE_CALENDAR_RULE}</strong> {FREE_CALENDAR_COUNTED}</p></div><span className="demo-note"><ShieldCheck size={13} /> NOTHING IS SAVED UNTIL YOU APPROVE DAY 1</span></div>
     <label className="form-title" htmlFor="calendar-title">Calendar title</label>
     <input id="calendar-title" className="text-field" maxLength={120} value={draft.title} onChange={event => update('title', event.target.value)} data-testid="input-calendar-title" />
     <div className="divider" />
@@ -1118,9 +1162,9 @@ function Generator() {
     </div>
     <section className="rules"><div><p className="eyebrow">The promise of My Advent Calendar</p><h2>Small enough to keep.</h2></div><div className="rule"><span className="rule-num">01</span><span><strong>Gentle by design.</strong><br />One small thing at a time.</span></div><div className="rule"><span className="rule-num">02</span><span><strong>Safe and thoughtful.</strong><br />No dangerous content.</span></div><div className="rule"><span className="rule-num">03</span><span><strong>One shared version.</strong><br />Published content is the same for everyone.</span></div></section>
     <div className="generator-bottom">
-      <p><LockKeyhole size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />{formComplete ? 'Your draft is saved to your account.' : 'Fill in every field to preview Day 1.'}</p>
-      <button className="btn" type="button" onClick={submit} disabled={createCalendar.isPending || !formComplete || !account.data.canCreateCalendar} data-testid="button-create-calendar-submit">
-        {createCalendar.isPending ? 'Starting your preview…' : 'Preview Day 1'} <ArrowRight size={15} aria-hidden="true" />
+      <p><LockKeyhole size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />{formComplete ? 'Previewing Day 1 is free and isn’t saved.' : 'Fill in every field to preview Day 1.'}</p>
+      <button className="btn" type="button" onClick={submit} disabled={createPreview.isPending || !formComplete || !account.data.canCreateCalendar} data-testid="button-create-calendar-submit">
+        {createPreview.isPending ? 'Starting your preview…' : 'Preview Day 1'} <ArrowRight size={15} aria-hidden="true" />
       </button>
     </div>
     {!account.data.canCreateCalendar && <div className="form-error" role="status" data-testid="note-allowance-blocked">

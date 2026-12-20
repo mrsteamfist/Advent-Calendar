@@ -15,7 +15,7 @@ anyone, and the published app never runs it (see "Gates").
   spent first**; an extra one is spent only when the free one isn't available.
 - An extra calendar is spent **only when a calendar is actually kept**: the
   debit runs in the same database transaction that counts the calendar
-  (keeping its Day 1 preview, as the free limit does), so a failed or
+  (approving its Day 1, as the free limit does), so a failed or
   abandoned one spends nothing. Deleting a kept calendar does not refund it.
 - Cancelling (in Stripe's customer portal) stops future charges. **Existing
   calendars are never touched**, and a period already paid for keeps its
@@ -153,8 +153,9 @@ charged.
 6. Renewal without rollover: on a test clock, advance a month without using
    the extra calendar → still 1 ready (the new month's), not 2.
 7. With the free calendar used and an extra one ready: create a calendar and
-   keep its preview → the extra one is spent and "next free calendar" date
-   is unchanged; delete a draft before keeping it → nothing is spent.
+   approve its Day 1 → the extra one is spent and the "next free calendar"
+   date is unchanged; start over on a preview before approving → nothing is
+   spent.
 
 ## Verified so far
 
@@ -171,28 +172,27 @@ charged.
 
 ## How it fits the free limit
 
-The free limit (one calendar per rolling 25 days, `src/lib/allowance.ts`)
-counts a calendar when its owner **keeps the Day 1 preview**
-(`POST /api/calendars/:id/generate`), not when the draft is made. The paid
-extra calendar plugs into the same points, all under the account's existing
-advisory lock and only while billing is on:
+The free limit is one calendar per month (`src/lib/allowance.ts`,
+`freeMonth.ts`): reserved when the owner **approves Day 1**
+(`POST /api/previews/:id/approve`), unlocking again one calendar month after
+that approval. The paid extra calendar plugs into the same approval, under
+the account's advisory lock and only while billing is on:
 
-- Keeping a preview: if the free calendar is available it is spent (a
-  `generation_events` row, as before). Otherwise one paid extra calendar is
-  spent (`consumeAllowance`, its `calendar_id` set) in the same transaction;
-  if neither is available the answer is the free limit's 403
-  `generation_interval`. A retry of a calendar already paid for spends
-  nothing.
-- A paid calendar writes no `generation_events` row, so it never moves the
-  date of the next free calendar.
-- Creating a draft and re-making a preview are allowed when a paid extra
-  calendar is ready (nothing is spent until the preview is kept, so an
-  abandoned draft costs nothing).
+- Approving Day 1: if the free calendar is available it is reserved.
+  Otherwise one paid extra calendar is spent (`consumeAllowance`, its
+  `calendar_id` set) in the same transaction; if neither is available the
+  answer is 403 (`generation_interval` or `free_calendar_pending`). Repeating
+  an approval, or finishing a failed calendar, spends nothing.
+- A paid calendar writes no free usage row, so it never moves the date of the
+  next free calendar, and it can be used while the free one is still being
+  written.
+- Starting or redoing a Day 1 preview is allowed when a paid extra calendar
+  is ready; nothing is spent until approval, so a discarded or abandoned
+  preview costs nothing.
 - `GET /api/me`: `canCreateCalendar` is true when either is available;
   `nextEligibleGenerationAt` still shows the next free date.
 - With billing off (the default, and always in a published deployment) none
-  of the billing tables are read and the free limit behaves exactly as
-  before.
+  of the billing tables are read and the free limit is unchanged.
 
 ## Release gates (before any real money)
 

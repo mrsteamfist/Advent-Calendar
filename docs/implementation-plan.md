@@ -171,9 +171,10 @@ Status labels used below:
 - **Proposed rule added:** publishing requires all 24 days to have content
   (`incomplete_days`). Change it in `routes/calendars.ts` if the product
   decides otherwise.
-- **Free allowance (owner decision, 2026-12-20):** one free calendar every
-  25 days per account, 12 or 24 days alike, counted from the last calendar
-  kept; no cap on calendars kept, and deleting does not reset it. See 3.3.
+- **No drafts; free allowance (owner decisions, 2026-12-20):** approving
+  Day 1 makes the calendar (no saved drafts, no restarts). One free calendar
+  per month, unlocking one calendar month (UTC) after its Day 1 approval;
+  no cap on calendars kept, and deleting does not reset it. See 3.3.
 
 ## 1. Where the repo stands today
 
@@ -308,18 +309,23 @@ All of these must be enforced in the API, not only in the UI:
    `status = 'published'`.
 2. ~~Free plan: one owned calendar at a time.~~ Dropped (2026-12-20): a
    free account keeps every calendar it has made.
-3. **Free plan: one calendar per rolling 25 days** (Confirmed 2026-12-20),
-   whether 12 or 24 days, counted from the last calendar the account
-   created. A calendar is counted once, when its owner keeps the Day 1
-   preview (`POST /calendars/:id/generate`), by inserting its
-   `generation_events` row. Creating a draft, previews, failed or abandoned
-   previews, and retries of a counted calendar never count. While the
-   allowance is used, `POST /calendars`, keeping an uncounted draft, and a
-   new preview of an uncounted draft return 403 `generation_interval` with
-   `nextEligibleAt`. Each of these runs in one transaction that first takes
-   `pg_advisory_xact_lock(hashtext(user_id))`, so concurrent requests for an
-   account are serialized. Code: `api-server/src/lib/allowance.ts`; limits:
-   `ACTIVE_PLAN_LIMITS` in `rules.ts`. See 4.4 for why this is tracked in
+3. **No drafts; one free calendar per month** (Confirmed 2026-12-20). A
+   new calendar is an uncommitted Day 1 preview (`POST /previews`), never
+   listed or charged, until `POST /previews/:id/approve`. Approval runs in
+   one transaction that first takes
+   `pg_advisory_xact_lock(hashtext(user_id))`: it charges the free calendar
+   (a pending `free_calendar_usages` row) or, with billing on, a paid extra
+   calendar; sets `calendars.approved_at`; keeps that exact Day 1
+   (`previewVersion` must match); and queues the rest. A repeat approval
+   returns the same calendar without charging. After approval nothing can
+   replace Day 1 or restart the calendar; `POST /calendars/:id/generate`
+   only fills what is missing and never charges. The transaction that marks
+   the full run `complete` stores the free calendar's `reset_at`, one
+   calendar month after `approved_at` in UTC (`lib/freeMonth.ts`). While a
+   free calendar is pending, new previews and approvals get 403
+   `free_calendar_pending`; before `reset_at`, 403 `generation_interval`
+   with `nextEligibleAt`. Code: `api-server/src/lib/allowance.ts`,
+   `committed.ts`, `freeMonth.ts`, `routes/previews.ts`. See 4.4 for why this is tracked in
    its own table.
 4. **Day availability.** The share endpoint must return content **only for
    days that are unlocked**. Locked days return day number and state but no
@@ -411,13 +417,28 @@ types in `artifacts/advent-calendar-prototype/src/App.tsx` (`Calendar`,
 | `id` | uuid PK | |
 | `user_id` | FK → users | |
 | `calendar_id` | uuid, nullable, **no FK cascade** | |
-| `created_at` | timestamptz | Start of the 25-day window (set by the API's clock) |
+| `created_at` | timestamptz | When the calendar was counted (set by the API's clock) |
 
-One row per counted calendar, written when its preview is kept. Keep this
-separate from `calendars` so that deleting a calendar does not erase the
-free-plan timer. **Decided (2026-12-20):** deleting does not reset it, so the
-25-day check reads this table, not `calendars`. Rows written before that date
-were recorded when a draft was created; they still count from that time.
+Historical only since 2026-12-20: no longer written. It counted calendars
+under the old 25-day rule (when a draft was created before that day's
+morning, when its preview was kept after). It is still read as a fallback
+for accounts with no `free_calendar_usages` row (see the product design's
+"Older records").
+
+### 4.4a `free_calendar_usages` (2026-12-20)
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | uuid PK | |
+| `user_id` | FK → users | |
+| `calendar_id` | uuid, unique, **no FK** | The free calendar |
+| `approved_at` | timestamptz | Day 1 approval, written at approval |
+| `reset_at` | timestamptz, null | Next free calendar unlocks; null = pending. Written only when the full run completes (or the unfinished calendar is deleted) |
+| `finalized_at`, `finalized_by` | | When and why `reset_at` was set: `completed` or `deleted_unfinished` |
+
+Rows are never deleted or cleared. `calendars.approved_at` (nullable, no
+default) marks a committed calendar; both changes are additive and nothing
+is backfilled (tested in `api-server/src/migration.test.ts`).
 
 ### 4.5 Deletion
 
@@ -453,11 +474,13 @@ generated files by hand.
 | --- | --- | --- |
 | `GET /api/me` | session | Current user, plan, `canCreateCalendar` and next eligible generation date |
 | `GET /api/calendars` | session | Owned calendars (saved ones come later) |
-| `POST /api/calendars` | session | Create draft with optional `dayCount` (12 or 24, default 24); starts the Day 1 preview. Checks plan limits (off while testing) |
-| `GET /api/calendars/:id` | owner | Full draft or published calendar |
-| `PATCH /api/calendars/:id` | owner | Edit draft fields and days (draft only) |
-| `POST /api/calendars/:id/preview` | owner | Write a new Day 1 preview (text + image) in the background (draft, preview stage only, 202) |
-| `POST /api/calendars/:id/generate` | owner | Accept the preview and write all empty days in the background (draft only, 202) |
+| `POST /api/previews` | session | Start an uncommitted Day 1 preview, optional `dayCount` (12 or 24); 403 if approval couldn't be paid for |
+| `GET` / `DELETE /api/previews/:id` | owner | Read (refresh) or discard a live preview; 409 `preview_approved` once approved |
+| `POST /api/previews/:id/retry` | owner | A different Day 1, only before approval |
+| `POST /api/previews/:id/approve` | owner | Commit: charge once, keep this Day 1 (`previewVersion`), write the rest (201; repeat 200) |
+| `GET /api/calendars/:id` | owner | An approved (or older committed) calendar; previews are 404 |
+| `PATCH /api/calendars/:id` | owner | Unpublished only: title, theme, fill empty days; generation inputs are fixed (409 `calendar_approved`) |
+| `POST /api/calendars/:id/generate` | owner | Finish missing days/pictures of an approved calendar; never charges or rewrites (202) |
 | `POST /api/calendars/:id/theme-options` | owner | Generate theme thumbnails (draft only) |
 | `POST /api/calendars/:id/publish` | owner | Set start date and time zone, freeze, issue `share_token` |
 | `DELETE /api/calendars/:id` | owner | Delete and revoke link |
@@ -483,8 +506,8 @@ generated files by hand.
 
 ## 7. Testing (Proposed)
 
-- Unit tests for the rules in 3.3: immutability, plan limits, the 25-day
-  window, and day unlocking across time zones and DST changes.
+- Unit tests for the rules in 3.3: immutability, the monthly unlock date
+  (`freeMonth.test.ts`), and day unlocking across time zones and DST changes.
 - API tests for the share endpoint that confirm locked days never leak
   content and deleted calendars return 404.
 - Tests use Node's built-in runner (`node --test`, TypeScript run

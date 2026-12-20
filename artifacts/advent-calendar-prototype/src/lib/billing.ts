@@ -33,7 +33,7 @@ export function checkoutReturn(search: string): CheckoutReturn {
 /** Plain-language terms, always shown with the subscribe button. */
 export const BILLING_TERMS = [
   '$1 USD per month, charged every month until you cancel.',
-  'Each paid month adds one extra calendar (12 or 24 days), on top of your free calendar every 25 days. Your free calendar is always used first.',
+  'Each paid month adds one extra calendar (12 or 24 days), on top of your one free calendar per month. Your free calendar is always used first, and extra calendars never change when your next free one unlocks.',
   'An extra calendar you don’t use expires when that paid month ends. It doesn’t roll over.',
   'Cancel anytime: choose “Manage billing or cancel” to open Stripe’s secure billing page. Cancelling stops future charges, and calendars you’ve made stay yours.',
 ] as const;

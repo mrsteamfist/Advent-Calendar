@@ -72,6 +72,13 @@ export const calendarsTable = pgTable(
     timeZone: text("time_zone").notNull().default("UTC"),
     /** Public share secret. Set on publish, cleared on delete. */
     shareToken: text("share_token").unique(),
+    /**
+     * When the owner approved Day 1: the moment the calendar became theirs
+     * (and was charged). Null only for an uncommitted Day 1 preview, and for
+     * rows made before approval existed (see lib/committed.ts for how those
+     * are classified).
+     */
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
     publishedAt: timestamp("published_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
