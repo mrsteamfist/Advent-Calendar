@@ -1,5 +1,6 @@
 /**
- * The one AdSense slot, under the shared calendar overview.
+ * The one AdSense slot, at the end of every page with real content (App.tsx
+ * PageAd lists where it goes and where it is left off).
  *
  * - "off" (default): renders nothing.
  * - "preview": an inert, labeled placeholder; no Google code or request.
@@ -60,7 +61,7 @@ function LiveAdUnit({ config }: { config: LiveAdConfig }) {
   );
 }
 
-export function SharedAdSlot({ mode, live }: { mode: AdSlotMode; live?: LiveAdDecision }) {
+export function PageAdSlot({ mode, live }: { mode: AdSlotMode; live?: LiveAdDecision }) {
   if (mode === 'preview') {
     return createElement(
       'aside',

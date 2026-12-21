@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AD_PREVIEW_LABEL, SharedAdSlot } from './adSlotPreview.ts';
+import { AD_PREVIEW_LABEL, PageAdSlot } from './adSlotPreview.ts';
 import { liveAdConfig } from './adsense.ts';
 
 const render = (mode: 'off' | 'preview' | 'live', live?: ReturnType<typeof liveAdConfig>) =>
-  renderToStaticMarkup(createElement(SharedAdSlot, { mode, live }));
+  renderToStaticMarkup(createElement(PageAdSlot, { mode, live }));
 
 const allowedEnv = {
   VITE_ADSENSE_SLOT: 'live',
@@ -18,7 +18,7 @@ const allowedEnv = {
   VITE_ADSENSE_CONSENT: 'tcf',
 };
 
-describe('SharedAdSlot', () => {
+describe('PageAdSlot', () => {
   it('renders nothing when off (the default)', () => {
     assert.equal(render('off'), '');
   });
@@ -35,7 +35,7 @@ describe('SharedAdSlot', () => {
   });
 });
 
-describe('SharedAdSlot live', () => {
+describe('PageAdSlot live', () => {
   it('renders nothing when live is blocked by config (fail closed)', () => {
     assert.equal(render('live', liveAdConfig({ VITE_ADSENSE_SLOT: 'live' })), '');
     assert.equal(render('live', undefined), '');
@@ -69,13 +69,50 @@ describe('placement', () => {
     return app.slice(start, next === -1 ? undefined : next);
   };
 
-  it('appears once, on the shared calendar overview only, below the sponsor slot', () => {
-    assert.equal(app.split('<SharedAdSlot').length - 1, 1, 'exactly one placement');
+  // Every page that shows real content gets the slot; screens without
+  // publisher content (AdSense policy) don't.
+  const contentPages = [
+    'HomePage', 'Dashboard', 'Generator', 'TutorialCalendarPage', 'TutorialDayEntry',
+    'CalendarPage', 'CalendarDayEntry', 'SharedCalendarPage', 'SharedDayEntry',
+  ];
+  const noAdScreens = [
+    'SignInPage', 'SignUpPage', 'AuthPage', 'NotFound', 'LoadingPage', 'SignInRequired', 'Shell', 'Header',
+  ];
+
+  it('renders the slot through one PageAd helper with the gated config', () => {
+    assert.equal(app.split('<PageAdSlot').length - 1, 1, 'one PageAdSlot, inside PageAd');
+    assert.ok(fn('PageAd').includes('<PageAdSlot mode={AD_SLOT_MODE} live={LIVE_AD} />'));
+  });
+
+  it('appears on every content page', () => {
+    for (const page of contentPages) assert.ok(fn(page).includes('<PageAd />'), `on ${page}`);
+  });
+
+  it('stays below the sponsor slot on the shared calendar overview', () => {
     const overview = fn('SharedCalendarPage');
-    assert.ok(overview.includes('<SharedAdSlot mode={AD_SLOT_MODE} live={LIVE_AD} />'));
-    assert.ok(overview.indexOf('<SponsorSlot') < overview.indexOf('<SharedAdSlot'), 'below the sponsor slot');
-    for (const other of ['SharedDayEntry', 'CalendarPage', 'CalendarDayEntry', 'Dashboard', 'Generator']) {
-      if (app.includes(`function ${other}(`)) assert.ok(!fn(other).includes('SharedAdSlot'), `not on ${other}`);
+    assert.ok(overview.indexOf('<SponsorSlot') < overview.indexOf('<PageAd />'));
+  });
+
+  it('is left off screens without content: auth, 404, loading, errors', () => {
+    for (const screen of noAdScreens) {
+      if (app.includes(`function ${screen}(`)) assert.ok(!fn(screen).includes('PageAd'), `not on ${screen}`);
+    }
+  });
+
+  it('is only in the content render of each page, never its early returns', () => {
+    // Early returns (loading, errors, sign-in required, locked days) come
+    // before the final return; the slot sits only in the last one, except
+    // the Generator's Day 1 preview step, which is content too.
+    for (const page of contentPages) {
+      const body = fn(page);
+      const lastReturn = body.lastIndexOf('\n  return ');
+      const before = body.slice(0, lastReturn);
+      if (page === 'Generator') {
+        assert.equal(before.split('<PageAd />').length - 1, 1, 'Generator preview step');
+        assert.ok(before.includes('{preview.data && <PageAd />}'), 'only once the preview loaded');
+      } else {
+        assert.ok(!before.includes('<PageAd />'), `${page}: not in early returns`);
+      }
     }
   });
 
@@ -83,14 +120,14 @@ describe('placement', () => {
     assert.doesNotMatch(app, /adsbygoogle|googlesyndication|pagead2/);
   });
 
-  it('loads Google code only through the slot, which only the shared overview uses', () => {
+  it('loads Google code only through the slot', () => {
     const libDir = new URL('./', import.meta.url);
     const importers = readdirSync(libDir)
       .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
       .filter((f) => readFileSync(new URL(f, libDir), 'utf8').includes("from './adsenseLoader"));
     assert.deepEqual(importers, ['adSlotPreview.ts']);
     assert.doesNotMatch(app, /adsenseLoader/);
-    assert.equal(app.split('<SharedAdSlot').length - 1, 1);
+    assert.equal(app.split('<PageAdSlot').length - 1, 1);
   });
 
   it('never enables Auto ads or page-level ads', () => {

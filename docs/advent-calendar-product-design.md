@@ -384,8 +384,13 @@ environment/secrets before publishing, and the site republished. Check with
 Optional ads.txt (`ADSENSE_ADS_TXT=on`) works on `<name>.replit.app`,
 because `replit.app` is on the Public Suffix List; it is off for now.
 
-**The slot** (`VITE_ADSENSE_SLOT`) sits on the shared calendar overview only,
-below the unchanged first-party sponsor slot:
+**The slot** (`VITE_ADSENSE_SLOT`) sits at the end of every page with real
+content: home, dashboard, create (form and Day 1 preview), guide and guide
+days, your calendar and its days, and the shared calendar and its days (there,
+below the unchanged first-party sponsor slot). One unit per page. It is left
+off sign-in/sign-up, 404, loading, error, locked-day and sign-in-required
+screens, because AdSense doesn't allow ads on screens without publisher
+content (AdSense program policies). Modes:
 - unset/`off` (default): nothing.
 - `preview`: an inert, labeled placeholder; no Google code or request.
 - `live`: Google's responsive unit
@@ -420,7 +425,7 @@ Only after all of that does the page add Google's official async loader
 (`adsbygoogle.js?client=ca-pub-…`, `crossorigin="anonymous"`, once) and
 `(adsbygoogle = window.adsbygoogle || []).push({})` (once per unit). Code:
 `src/lib/adsense.ts` (gates), `src/lib/adsenseLoader.ts` (consent, loader,
-request), `src/lib/adSlotPreview.ts` (`SharedAdSlot`).
+request), `src/lib/adSlotPreview.ts` (`PageAdSlot`, placed by `PageAd` in `App.tsx`).
 
 **Owner settings in AdSense:** keep **Auto ads off** for the site (the same
 script can place Auto ads if they're enabled in the account). Use one

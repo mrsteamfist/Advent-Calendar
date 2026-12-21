@@ -145,7 +145,7 @@ Status labels used below:
   | --- | --- | --- |
   | `ADSENSE_PUBLISHER_ID` | `ca-pub-` + 16 digits | Adds the `google-adsense-account` meta tag and supplies the ad client. A malformed value fails the build |
   | `ADSENSE_ADS_TXT` | `on` / `off` (default) | Optional `/ads.txt` |
-  | `VITE_ADSENSE_SLOT` | `off` (default) / `preview` / `live` | The share-overview slot |
+  | `VITE_ADSENSE_SLOT` | `off` (default) / `preview` / `live` | The ad slot on every content page |
   | `VITE_ADSENSE_AD_SLOT_ID` | 10 digits | Real ad unit ID (live only) |
   | `VITE_ADSENSE_SITE_APPROVED` | `yes` | Owner confirms Google approval (live only) |
   | `VITE_ADSENSE_AGE_TREATMENT` | `child` / `teen` / `none` | Owner decision; Google's age tag (live only) |

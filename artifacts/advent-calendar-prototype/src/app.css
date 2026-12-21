@@ -277,6 +277,7 @@ button.day-tile { cursor:pointer; }
  .topbar .btn { min-height:38px;padding:0 10px;font-size:10px;white-space:nowrap; }
  .profile { width:32px;height:32px; }
  .page { width:min(100% - 32px,560px);padding:29px 0 48px; }
+ .page-ad-band { width:min(100% - 32px,560px);padding-bottom:32px; }
  .welcome { grid-template-columns:1fr;gap:23px;padding-top:4px; }
  .welcome-art { width:min(100%,380px);height:205px;justify-self:center; }
  .owned-card { grid-template-columns:1fr; }
@@ -380,8 +381,12 @@ button.day-tile { cursor:pointer; }
 .sponsor-text { margin:0;color:var(--deep);font-size:13px;line-height:1.45;overflow-wrap:anywhere; }
 .sponsor-text a { color:var(--green);text-decoration:underline; }
 
-/* Planned AdSense slot under the shared overview: inert preview only. */
-.ad-slot { margin:16px 0 6px;padding:14px;border:1px dashed var(--line);border-radius:10px;background:#faf7ef;max-width:728px;min-height:90px; }
+/* AdSense slot at the end of every content page (preview or gated live unit).
+   width:100% so the responsive unit always has a width to fill, including in
+   the centered grid of the day screens. */
+.ad-slot { margin:16px 0 6px;padding:14px;border:1px dashed var(--line);border-radius:10px;background:#faf7ef;width:100%;max-width:728px;min-height:90px; }
+.page-ad-band { width:min(1180px,calc(100% - 48px));margin:0 auto;padding:0 0 40px; }
+.page-ad-band:empty { display:none; }
 .ad-slot-label { display:inline-block;margin-bottom:4px;color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase; }
 .ad-slot-text { margin:0;color:var(--muted);font-size:12px;line-height:1.45; }
 .ad-slot.live { border-style:solid;background:transparent;min-height:0; }

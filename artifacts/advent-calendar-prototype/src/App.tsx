@@ -8,7 +8,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import { calendarTypeLabel, INSPIRE_DESCRIPTION } from '@/lib/calendarTypes';
 import { adSlotMode, liveAdConfig } from '@/lib/adsense';
-import { SharedAdSlot } from '@/lib/adSlotPreview';
+import { PageAdSlot } from '@/lib/adSlotPreview';
 import { BillingSection } from '@/components/billing-section';
 
 /**
@@ -263,6 +263,16 @@ function Shell({ children, active, user }: { children: ReactNode; active?: 'dash
   return <div className="daybyday"><Header active={active} user={user} />{children}</div>;
 }
 
+/**
+ * The one AdSense slot, placed at the end of every page that shows real
+ * content. Left off sign-in/sign-up, 404, loading, error, locked-day and
+ * sign-in-required screens: AdSense doesn't allow ads on screens without
+ * publisher content.
+ */
+function PageAd() {
+  return <PageAdSlot mode={AD_SLOT_MODE} live={LIVE_AD} />;
+}
+
 function HomePage() {
   return <div className="daybyday">
     <header className="topbar">
@@ -302,6 +312,7 @@ function HomePage() {
         </div>
       </section>
     </main>
+    <div className="page-ad-band"><PageAd /></div>
   </div>;
 }
 
@@ -435,6 +446,7 @@ function Dashboard() {
       <div className="empty-state">When someone shares a calendar link, open it to view the same published calendar they created.</div>
     </section>
     <aside className="bottom-note"><span className="mini-calendar" aria-hidden="true"><strong>24</strong></span><span><strong>New to My Advent Calendar?</strong> <Link href="/guide" className="text-link">Read the calendar guide <ArrowRight size={14} /></Link></span></aside>
+    <PageAd />
   </main></Shell>;
 }
 
@@ -481,6 +493,7 @@ function TutorialCalendarPage() {
         <div className="create-callout"><p className="eyebrow">Your turn</p><h3>Make a calendar of your own.</h3><p>Choose a goal, set a pace, and fill the days with little discoveries.</p><Link href="/create" className="text-link" data-testid="link-create-from-calendar">Create a calendar <ArrowRight size={14} /></Link></div>
       </aside>
     </div>
+    <PageAd />
   </main></Shell>;
 }
 
@@ -504,6 +517,7 @@ function TutorialDayEntry() {
         {dayNumber < 3 ? <button type="button" className="btn" onClick={() => setLocation(`/guide/day/${dayNumber + 1}`)} data-testid="button-next-day">Next open day <ArrowRight size={15} /></button> : <Link href="/create" className="btn" data-testid="link-make-calendar">Make your own calendar <ArrowRight size={15} /></Link>}
       </div>
     </div></article>
+    <PageAd />
   </main></div>;
 }
 
@@ -842,6 +856,7 @@ function CalendarPage() {
         }} />)}</div>
         <div className="board-foot"><span>{calendar.status === 'published' ? `Day 1: ${calendar.startDate ?? 'not set'}` : 'Only you can see it until you share it.'}</span><strong>{calendar.timeZone}</strong></div>
       </section>}
+    <PageAd />
   </main></Shell>;
 }
 
@@ -891,6 +906,7 @@ function CalendarDayEntry() {
         {dayNumber < calendar.dayCount && <Link href={`/calendar/${calendar.id}/day/${dayNumber + 1}`} className="btn" data-testid="link-next-day">Next day <ArrowRight size={15} /></Link>}
       </div>
     </div></article>
+    <PageAd />
   </main></div>;
 }
 
@@ -951,7 +967,7 @@ function SharedCalendarPage() {
     </div>
     <p className="small-muted" style={{ textAlign: 'left' }}>This page is public. Locked-day content is not sent to the browser.</p>
     <SponsorSlot sponsor={calendar.sponsor} />
-    <SharedAdSlot mode={AD_SLOT_MODE} live={LIVE_AD} />
+    <PageAd />
   </main></Shell>;
 }
 
@@ -975,6 +991,7 @@ function SharedDayEntry() {
       <DayBody view={view} body={day.body} imageUrl={day.imageKey ? sharedDayImageUrl(params.shareToken, dayNumber, day.imageKey) : null} />
       <div className="entry-actions"><Link href={`/share/${params.shareToken}`} className="btn soft"><ArrowLeft size={15} /> Return to calendar</Link></div>
     </div></article>
+    <PageAd />
   </main></div>;
 }
 
@@ -1109,6 +1126,7 @@ function Generator() {
         : <LoadingPage message="Opening your Day 1 preview…" />}
       {approvePreview.isPending && <p className="small-muted" role="status" style={{ textAlign: 'left' }}>Approving Day 1…</p>}
       {submitError && <div className="form-error" role="alert" data-testid="alert-preview-error">{submitError}</div>}
+      {preview.data && <PageAd />}
     </main></Shell>;
   }
   return <Shell active="create" user={account.data}><main className="page">
@@ -1171,6 +1189,7 @@ function Generator() {
       {createBlockedText(account.data)} <Link href="/dashboard" className="text-link" data-testid="link-existing-calendars">Go to your calendars <ArrowRight size={14} /></Link>
     </div>}
     {submitError && <div className="form-error" role="alert">{submitError}</div>}
+    <PageAd />
   </main></Shell>;
 }
 
